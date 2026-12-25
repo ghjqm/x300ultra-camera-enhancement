@@ -39,16 +39,18 @@ public class Verify {
   test(!photoMode("video")&&!photoMode("portrait")&&photoMode("photo")&&photoMode("humanities"),"scope");
   java.util.List<String> stock=java.util.Arrays.asList("none","stylecolor_film","divider","modern","other");
   java.util.List<?> items=inject("photo",stock);
-  test(items.indexOf("divider")==9&&items.size()==11,"photo positions");
+  test(items.indexOf("divider")==8&&items.size()==11,"photo positions");
+  test(items.indexOf("modern")==9,"photo preserves native modern");
   test(!items.contains(SILVER),"photo excludes silver");
-  for(String id:BASIC)test(items.indexOf(id)<9&&items.indexOf(id)==items.lastIndexOf(id)&&items.contains(id),id);
+  for(String id:BASIC)test(items.indexOf(id)==items.lastIndexOf(id)&&items.contains(id),id);
   test(inject("photo",items)==items&&stock.size()==5,"photo stable no mutation");
   java.util.List<?> photoSingle=inject("photo",stock.subList(0,2));
   test(photoSingle.size()==9&&!photoSingle.contains(SILVER),"photo single section");
 
   java.util.List<?> hItems=inject("humanities",stock);
-  test(hItems.indexOf("divider")==10&&hItems.size()==12,"humanities positions");
-  for(String id:HUMANITIES_BASIC)test(hItems.indexOf(id)>=0&&hItems.indexOf(id)<10&&hItems.indexOf(id)==hItems.lastIndexOf(id),"h "+id);
+  test(hItems.indexOf("divider")==9&&hItems.size()==12,"humanities positions");
+  test(hItems.indexOf("modern")==10,"humanities preserves native modern");
+  for(String id:HUMANITIES_BASIC)test(hItems.indexOf(id)>=0&&hItems.indexOf(id)==hItems.lastIndexOf(id),"h "+id);
   test(inject("humanities",hItems)==hItems&&stock.size()==5,"humanities stable no mutation");
 
   java.util.List<?> hSingle=inject("humanities",stock.subList(0,2));
@@ -56,11 +58,11 @@ public class Verify {
 
   java.util.List<String> silverAfter=java.util.Arrays.asList("none","divider",SILVER,"other");
   java.util.List<?> hMoved=inject("humanities",silverAfter);
-  test(hMoved.indexOf("divider")==9&&hMoved.indexOf(SILVER)<9&&hMoved.indexOf(SILVER)==hMoved.lastIndexOf(SILVER)&&hMoved.size()==11,"humanities dedup after divider");
+  test(hMoved.indexOf("divider")==8&&hMoved.indexOf(SILVER)==9&&hMoved.indexOf(SILVER)==hMoved.lastIndexOf(SILVER)&&hMoved.size()==11,"humanities preserves silver after divider");
 
   java.util.List<String> silverBefore=java.util.Arrays.asList("none",SILVER,"divider","other");
   java.util.List<?> hKept=inject("humanities",silverBefore);
-  test(hKept.indexOf("divider")==9&&hKept.indexOf(SILVER)<9&&hKept.indexOf(SILVER)==hKept.lastIndexOf(SILVER)&&hKept.size()==11,"humanities dedup before divider");
+  test(hKept.indexOf("divider")==9&&hKept.indexOf(SILVER)==1&&hKept.indexOf(SILVER)==hKept.lastIndexOf(SILVER)&&hKept.size()==11,"humanities preserves silver before divider");
 
   java.util.List<String> pd2547Hum=java.util.Arrays.asList("humanity_life","humanity_portrait","humanity_street","divider","stylecolor_vivid","stylecolor_film");
   java.util.List<?> humAfter=inject("humanities",pd2547Hum);
@@ -74,8 +76,23 @@ public class Verify {
   for(String id:HUMANITIES_BASIC)test(humAdd.indexOf(id)>2&&humAdd.indexOf(id)<humAdd.indexOf("add")&&humAdd.indexOf(id)==humAdd.lastIndexOf(id),"humAdd "+id);
 
   java.util.List<String> humSilverBeforeDiv=java.util.Arrays.asList("humanity_life",SILVER,"divider","stylecolor_vivid");
-  java.util.List<?> humMovedAfter=inject("humanities",humSilverBeforeDiv);
-  test(humMovedAfter.indexOf("divider")==1&&humMovedAfter.indexOf(SILVER)>1&&humMovedAfter.indexOf(SILVER)==humMovedAfter.lastIndexOf(SILVER)&&humMovedAfter.size()==11,"hum silver moved after divider");
+  java.util.List<?> humKeptBefore=inject("humanities",humSilverBeforeDiv);
+  test(humKeptBefore.indexOf("divider")==2&&humKeptBefore.indexOf(SILVER)==1&&humKeptBefore.indexOf(SILVER)==humKeptBefore.lastIndexOf(SILVER)&&humKeptBefore.size()==11,"hum preserves silver before divider");
+
+  java.util.List<String> ota55Photo=java.util.Arrays.asList("stylecolor_vivid","warm_light","cold_shadow","ricoh_gr","ricoh_positive","cold_white","humanities_fuji_nc","positive","stylecolor_new_zeiss_nature","stylecolor_film","stylecolor_humanities_black_and_white");
+  java.util.List<?> ota55PhotoOut=inject("photo",ota55Photo);
+  test(ota55PhotoOut.size()==16&&ota55PhotoOut.indexOf("warm_light")==1&&ota55PhotoOut.indexOf("cold_shadow")==2,"ota55 photo keeps native warm/cold");
+  for(String id:OTA55_MISSING)test(ota55PhotoOut.indexOf(id)>=11&&ota55PhotoOut.indexOf(id)==ota55PhotoOut.lastIndexOf(id),"ota55 photo "+id);
+  test(inject("photo",ota55PhotoOut)==ota55PhotoOut,"ota55 photo idempotent");
+  java.util.List<String> ota55PhotoAdd=new ArrayList<>(ota55Photo);ota55PhotoAdd.add("add");
+  java.util.List<?> ota55PhotoAddOut=inject("photo",ota55PhotoAdd);
+  test(ota55PhotoAddOut.size()==17&&ota55PhotoAddOut.indexOf("add")==16,"ota55 photo inserts before add");
+
+  java.util.List<String> ota55Hum=java.util.Arrays.asList(SILVER,"humanity_life","humanity_portrait","humanity_street","divider","stylecolor_vivid","warm_light","cold_shadow","ricoh_gr","ricoh_positive","cold_white","humanities_fuji_nc","positive","stylecolor_new_zeiss_nature","stylecolor_film","stylecolor_humanities_black_and_white");
+  java.util.List<?> ota55HumOut=inject("humanities",ota55Hum);
+  test(ota55HumOut.size()==21&&ota55HumOut.indexOf(SILVER)==0&&ota55HumOut.indexOf("warm_light")==6&&ota55HumOut.indexOf("cold_shadow")==7&&ota55HumOut.indexOf("divider")==4,"ota55 hum keeps native positions");
+  for(String id:OTA55_MISSING)test(ota55HumOut.indexOf(id)>=16&&ota55HumOut.indexOf(id)==ota55HumOut.lastIndexOf(id),"ota55 hum "+id);
+  test(inject("humanities",ota55HumOut)==ota55HumOut,"ota55 hum idempotent");
 
   java.util.List<String> catOrig=java.util.Arrays.asList("stylecolor_vivid","stylecolor_film");
   java.util.List<?> catNext=withBasicCategory(catOrig);
@@ -94,6 +111,17 @@ public class Verify {
   test(inject("photo",typed)==typed&&inject("humanities",typed)==typed,"typed");
   for(String id:BASIC)test(isTrackedStyle(id),"tracked "+id);
   test(isTrackedStyle(SILVER)&&!isTrackedStyle("other")&&!isTrackedStyle(null),"tracked silver");
+  test(cameraVersion(args[0])==51,"cam51 version");
+  if(args.length>=4){
+   test(matches(dev,CAM,args[3]),"cam55 matches");
+   test(cameraVersion(args[3])==55,"cam55 version");
+   test(!matches("PD2509",CAM,args[3]),"cam55 wrong device");
+   test(!matches(dev,GAL,args[3]),"cam55 wrong package");
+   for(int d=0;d<C55.length;d++){
+    C55[d]^=1;
+    try{test(!matches(dev,CAM,args[3]),"cam55 wrong crc "+d);}finally{C55[d]^=1;}
+   }
+  }
   verifyLutMath(args[0]);
   verifyJpegSplice();
   if(args.length>=3)verifyVideoLut(args[0],args[2]);
@@ -175,6 +203,9 @@ public class Verify {
   test("newfilter/new_filter_warm_light.png".equals(LutMath.assetForFilter(5207)),"asset 5207");
   test("newfilter/new_filter_cold_shadow.png".equals(LutMath.assetForFilter(5219)),"asset 5219");
   test("newfilter/filter_human_gelatin_silver.png".equals(LutMath.assetForFilter(2235)),"asset 2235");
+  test("newfilter/new_filter_sunny_day.png".equals(LutMath.assetForFilter(235,55)),"ota55 asset 235");
+  for(int skip:new int[]{5207,5219,2235,159,200,201,202,0,-1})test(LutMath.assetForFilter(skip,55)==null,"ota55 native/null "+skip);
+  for(int id:new int[]{235,5207,5219,2235})test(LutMath.assetForFilter(id,51)!=null,"cam51 asset "+id);
   for(int skip:new int[]{159,200,201,202,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
 
   int[] idLut=new int[32768];

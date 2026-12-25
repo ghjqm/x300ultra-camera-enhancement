@@ -87,12 +87,14 @@ public final class Entry extends XposedModule {
  }
  private interface Task{void run()throws Throwable;}
  private void attempt(String name,Task t){try{t.run();}catch(Throwable e){event("UNAVAILABLE "+name+" "+e.getClass().getSimpleName());}}
+ private volatile int camVer;
  private String process;
  @Override public void onModuleLoaded(ModuleLoadedParam p){process=p.getProcessName();}
  @Override public void onPackageReady(PackageReadyParam p){
   String pkg=p.getPackageName();
   if(!(CAM.equals(pkg)||GAL.equals(pkg))||!pkg.equals(process)||p.getApplicationInfo()==null)return;
   if(!matches(Build.DEVICE,pkg,p.getApplicationInfo().sourceDir)){event("UNSUPPORTED "+pkg);return;}
+  if(CAM.equals(pkg))camVer=cameraVersion(p.getApplicationInfo().sourceDir);
   cl=p.getClassLoader();
   try{
    moduleApk=getModuleApplicationInfo()!=null?getModuleApplicationInfo().sourceDir:null;
@@ -109,7 +111,7 @@ public final class Entry extends XposedModule {
     }
    });
    if(b==0){log(4,"X300U","X300U | STOCK "+pkg);return;}
-   event("CONFIG "+pkg+" bits="+b);
+   event("CONFIG "+pkg+" bits="+b+(CAM.equals(pkg)?" ver="+camVer:""));
    if(GAL.equals(pkg)){
     attempt("gallery switch",()->{
      Method read=type("com.vivo.commonlibrary.configs.CommonSwitchDataManager").getDeclaredMethod("i",Context.class,String.class);
@@ -359,7 +361,7 @@ public final class Entry extends XposedModule {
        filterType=sf.type;intensity=sf.intensity;src="CMD";
       }
      }
-     if(src!=null&&LutMath.assetForFilter(filterType)!=null&&intensity>0.001f){
+     if(src!=null&&LutMath.assetForFilter(filterType,camVer)!=null&&intensity>0.001f){
       Object imgType=mGetType.invoke(bundle);
       String tn=imgType instanceof Enum?((Enum<?>)imgType).name():String.valueOf(imgType);
       if(!"RAW".equals(tn)&&!"HEIF".equals(tn)){
@@ -418,7 +420,7 @@ public final class Entry extends XposedModule {
      Object entity=pref!=null?pref.getClass().getMethod("getCurrentData").invoke(pref):null;
      if(entity==null||!fdeCls.isInstance(entity))return res;
      Object idObj=fId.get(entity);
-     if(!isTrackedStyle(idObj))return res;
+     if(!(camVer==55?isOta55Injected(idObj):isTrackedStyle(idObj)))return res;
      String fvStr=String.valueOf(mRealVal.invoke(self,entity));
      if(!fvStr.matches("[0-9]{1,6}"))return res;
      int fv=Integer.parseInt(fvStr);
@@ -448,7 +450,7 @@ public final class Entry extends XposedModule {
      Object listObj=chain.getArg(0);
      ShotFilter sf=lastFilter;
      long now=SystemClock.elapsedRealtime();
-     if(listObj instanceof List&&sf!=null&&(now-sf.atMs)<=15000L&&LutMath.assetForFilter(sf.type)!=null){
+     if(listObj instanceof List&&sf!=null&&(now-sf.atMs)<=15000L&&LutMath.assetForFilter(sf.type,camVer)!=null){
       if(captureFilters.size()>64){
        captureFilters.entrySet().removeIf(e->(now-e.getValue().atMs)>60000L);
        if(captureFilters.size()>64)captureFilters.clear();
@@ -504,7 +506,7 @@ public final class Entry extends XposedModule {
          ShotFilter lf=lastFilter;
          if(lf!=null&&(SystemClock.elapsedRealtime()-lf.atMs)<=15000L){sf=lf;src="CMD";}
         }
-        if(sf!=null&&LutMath.assetForFilter(sf.type)!=null&&sf.intensity>0.001f){
+        if(sf!=null&&LutMath.assetForFilter(sf.type,camVer)!=null&&sf.intensity>0.001f){
          Uri uri=mb.getParcelable("uri");
          String path=mb.getString("path");
          boolean isTemp=mb.getBoolean("isTempFile",false);

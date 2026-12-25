@@ -21,6 +21,13 @@ final class LutMath {
  private LutMath() {}
 
  static String assetForFilter(int filterType) {
+  return assetForFilter(filterType, 51);
+ }
+
+ static String assetForFilter(int filterType, int camVer) {
+  if (camVer == 55) {
+   return filterType == 235 ? "newfilter/new_filter_sunny_day.png" : null;
+  }
   switch (filterType) {
    case 235: return "newfilter/new_filter_sunny_day.png";
    case 5207: return "newfilter/new_filter_warm_light.png";
