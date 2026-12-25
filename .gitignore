@@ -1,0 +1,15 @@
+*.p12
+*.pass
+*.keystore
+*.jks
+*.pem
+*.pk8
+*.log
+*.idsig
+.env*
+local.properties
+Phase0/
+GEMINI_HANDOFF.md
+__pycache__/
+*.apk
+!release/X300UltraX500Pro-*.apk

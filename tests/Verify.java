@@ -1,0 +1,340 @@
+package cn.pd2547.x500;
+import static cn.pd2547.x500.Profile.*;
+import java.util.zip.*;
+import java.nio.file.*;
+import java.io.*;
+import java.util.*;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+public class Verify {
+ static int n;
+ static void test(boolean v,String name){
+  if(!v)throw new AssertionError(name);
+  n++;
+ }
+ public static void main(String[] args)throws Exception{
+  String dev="PD2547";
+  for(int i=0;i<2;i++){
+   String pkg=i==0?CAM:GAL;
+   test(matches(dev,pkg,args[i]),"stock "+pkg);
+   test(!matches("PD2509",pkg,args[i]),"wrong device");
+   test(!matches(dev,pkg,args[1-i]),"wrong package");
+   long[] a=i==0?C:G;
+   for(int d=0;d<a.length;d++){
+    a[d]^=1;
+    try{test(!matches(dev,pkg,args[i]),"wrong crc "+d);}finally{a[d]^=1;}
+   }
+  }
+  test(!matches(dev,CAM,"no-apk"),"missing");
+  test(!matches(dev,"other",args[0]),"unrelated");
+  for(String s:new String[]{null,"","100","22222","1111111"," 1000","00000","000000"})test(bits(s)==0,"invalid");
+  for(int i=0;i<32;i++)test(bits(Integer.toBinaryString(32+i).substring(1))==i,"bits5");
+  for(int i=0;i<64;i++)test(bits(Integer.toBinaryString(64+i).substring(1))==i,"bits6");
+  test(config(null,"10111")==19,"old video bit ignored");
+  test(config("10111","00000")==23,"explicit photo");
+  test(configV2(null,"10111","00000")==55,"v2 migrates video on");
+  test(configV2("010111","10111","00000")==23,"v2 explicit video off");
+  test(configV2("000000","10111","00000")==0,"v2 explicit all off");
+  test(configV2(null,"00000","10111")==0,"v2 keeps photo off when only old video set");
+  test(!photoMode("video")&&!photoMode("portrait")&&photoMode("photo")&&photoMode("humanities"),"scope");
+  java.util.List<String> stock=java.util.Arrays.asList("none","stylecolor_film","divider","modern","other");
+  java.util.List<?> items=inject("photo",stock);
+  test(items.indexOf("divider")==9&&items.size()==11,"photo positions");
+  test(!items.contains(SILVER),"photo excludes silver");
+  for(String id:BASIC)test(items.indexOf(id)<9&&items.indexOf(id)==items.lastIndexOf(id)&&items.contains(id),id);
+  test(inject("photo",items)==items&&stock.size()==5,"photo stable no mutation");
+  java.util.List<?> photoSingle=inject("photo",stock.subList(0,2));
+  test(photoSingle.size()==9&&!photoSingle.contains(SILVER),"photo single section");
+
+  java.util.List<?> hItems=inject("humanities",stock);
+  test(hItems.indexOf("divider")==10&&hItems.size()==12,"humanities positions");
+  for(String id:HUMANITIES_BASIC)test(hItems.indexOf(id)>=0&&hItems.indexOf(id)<10&&hItems.indexOf(id)==hItems.lastIndexOf(id),"h "+id);
+  test(inject("humanities",hItems)==hItems&&stock.size()==5,"humanities stable no mutation");
+
+  java.util.List<?> hSingle=inject("humanities",stock.subList(0,2));
+  test(hSingle.size()==10&&hSingle.indexOf(SILVER)==9,"humanities single section");
+
+  java.util.List<String> silverAfter=java.util.Arrays.asList("none","divider",SILVER,"other");
+  java.util.List<?> hMoved=inject("humanities",silverAfter);
+  test(hMoved.indexOf("divider")==9&&hMoved.indexOf(SILVER)<9&&hMoved.indexOf(SILVER)==hMoved.lastIndexOf(SILVER)&&hMoved.size()==11,"humanities dedup after divider");
+
+  java.util.List<String> silverBefore=java.util.Arrays.asList("none",SILVER,"divider","other");
+  java.util.List<?> hKept=inject("humanities",silverBefore);
+  test(hKept.indexOf("divider")==9&&hKept.indexOf(SILVER)<9&&hKept.indexOf(SILVER)==hKept.lastIndexOf(SILVER)&&hKept.size()==11,"humanities dedup before divider");
+
+  java.util.List<String> pd2547Hum=java.util.Arrays.asList("humanity_life","humanity_portrait","humanity_street","divider","stylecolor_vivid","stylecolor_film");
+  java.util.List<?> humAfter=inject("humanities",pd2547Hum);
+  test(humAfter.indexOf("divider")==3&&humAfter.size()==14,"pd2547 humanities after divider");
+  for(String id:HUMANITIES_BASIC)test(humAfter.indexOf(id)>3&&humAfter.indexOf(id)==humAfter.lastIndexOf(id),"humAfter "+id);
+  test(inject("humanities",humAfter)==humAfter&&pd2547Hum.size()==6,"pd2547 humanities stable no mutation");
+
+  java.util.List<String> pd2547HumAdd=java.util.Arrays.asList("humanity_life","humanity_portrait","divider","stylecolor_vivid","add");
+  java.util.List<?> humAdd=inject("humanities",pd2547HumAdd);
+  test(humAdd.indexOf("divider")==2&&humAdd.indexOf("add")==humAdd.size()-1,"pd2547 humanities before add");
+  for(String id:HUMANITIES_BASIC)test(humAdd.indexOf(id)>2&&humAdd.indexOf(id)<humAdd.indexOf("add")&&humAdd.indexOf(id)==humAdd.lastIndexOf(id),"humAdd "+id);
+
+  java.util.List<String> humSilverBeforeDiv=java.util.Arrays.asList("humanity_life",SILVER,"divider","stylecolor_vivid");
+  java.util.List<?> humMovedAfter=inject("humanities",humSilverBeforeDiv);
+  test(humMovedAfter.indexOf("divider")==1&&humMovedAfter.indexOf(SILVER)>1&&humMovedAfter.indexOf(SILVER)==humMovedAfter.lastIndexOf(SILVER)&&humMovedAfter.size()==11,"hum silver moved after divider");
+
+  java.util.List<String> catOrig=java.util.Arrays.asList("stylecolor_vivid","stylecolor_film");
+  java.util.List<?> catNext=withBasicCategory(catOrig);
+  test(catNext!=catOrig&&catOrig.size()==2&&catNext.size()==10,"withBasicCategory no mutation");
+  for(String id:HUMANITIES_BASIC)test(catNext.contains(id),"cat "+id);
+  test(withBasicCategory(catNext)==catNext,"withBasicCategory idempotent");
+  test(withBasicCategory(null)==null,"withBasicCategory null");
+
+  java.util.List<String> dividerFirst=java.util.Arrays.asList("divider","other");
+  test(inject("humanities",dividerFirst)==dividerFirst,"divider first");
+  test(inject("video",stock)==stock&&inject("portrait",stock)==stock&&inject(null,stock)==stock,"non-photo mode");
+  test(inject("humanities",null)==null,"null list");
+  test(inject("photo",java.util.Collections.emptyList()).isEmpty(),"photo empty");
+  test(inject("humanities",java.util.Collections.emptyList()).isEmpty(),"humanities empty");
+  java.util.List<?> typed=java.util.Arrays.asList("none",17);
+  test(inject("photo",typed)==typed&&inject("humanities",typed)==typed,"typed");
+  for(String id:BASIC)test(isTrackedStyle(id),"tracked "+id);
+  test(isTrackedStyle(SILVER)&&!isTrackedStyle("other")&&!isTrackedStyle(null),"tracked silver");
+  verifyLutMath(args[0]);
+  verifyJpegSplice();
+  if(args.length>=3)verifyVideoLut(args[0],args[2]);
+  System.out.println("PASS "+n+" checks");
+ }
+
+ static void verifyVideoLut(String camApk,String modApk)throws Exception{
+  String[] missing={"film_style_modern","film_style_muted","film_style_afterglow","film_style_sunny_day","film_style_vibrant"};
+  for(String id:missing){
+   String sdr=VideoLut.filmAsset(id,false);
+   String hlg=VideoLut.filmAsset(id,true);
+   test(sdr!=null&&sdr.endsWith("_sdr.bin"),"film sdr "+id);
+   test(hlg!=null&&hlg.endsWith("_hlg.bin"),"film hlg "+id);
+   byte[] bs=VideoLut.readBundledLut(modApk,sdr);
+   byte[] bh=VideoLut.readBundledLut(modApk,hlg);
+   test(bs!=null&&bs.length==VideoLut.LUT33_BYTES,"bundled sdr "+id);
+   test(bh!=null&&bh.length==VideoLut.LUT33_BYTES,"bundled hlg "+id);
+   for(byte[] buf:new byte[][]{bs,bh}){
+    java.nio.FloatBuffer fb=java.nio.ByteBuffer.wrap(buf).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+    test(fb.remaining()==33*33*33*3,"float count "+id);
+    boolean okRange=true;
+    for(int i=0;i<fb.limit();i++){
+     float v=fb.get(i);
+     if(!Float.isFinite(v)||v<-0.1f||v>1.1f){okRange=false;break;}
+    }
+    test(okRange,"float range "+id);
+   }
+  }
+  test(VideoLut.filmAsset("film_style_classic",false)==null&&VideoLut.filmAsset("film_style_classic",true)==null,"classic native");
+  test(VideoLut.filmAsset("unknown",false)==null&&VideoLut.filmAsset(null,false)==null,"film null");
+  test(VideoLut.FILM_STYLES.size()==6,"6 film styles");
+
+  test("movielut/new_movie_lut_5207.png".equals(VideoLut.basePngAsset("5207")),"base 5207");
+  test("movielut/new_movie_lut_5219.png".equals(VideoLut.basePngAsset("5219")),"base 5219");
+  test(VideoLut.basePngAsset("195")==null&&VideoLut.basePngAsset(null)==null,"base null");
+  try(ZipFile z=new ZipFile(camApk)){
+   for(String id:new String[]{"5207","5219"}){
+    ZipEntry e=z.getEntry("assets/"+VideoLut.basePngAsset(id));
+    test(e!=null,"cam base png "+id);
+    try(InputStream in=z.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"cam base dims "+id);
+    }
+   }
+  }
+
+  test(VideoLut.withSharedMem33Flag(401)==0x21000191,"flag 401");
+  test(VideoLut.withSharedMem33Flag(402)==0x21000192,"flag 402");
+  test(VideoLut.withSharedMem33Flag(0x20000192)==0x21000192,"flag idempotent");
+
+  int[] idStrip=new int[1024*32];
+  for(int g=0;g<32;g++){
+   for(int b=0;b<32;b++){
+    for(int r=0;r<32;r++){
+     int rv=Math.round(r*255f/31f),gv=Math.round(g*255f/31f),bv=Math.round(b*255f/31f);
+     idStrip[g*1024+b*32+r]=0xFF000000|(rv<<16)|(gv<<8)|bv;
+    }
+   }
+  }
+  byte[] lut33=VideoLut.resampleStripTo33Float32(idStrip);
+  test(lut33!=null&&lut33.length==VideoLut.LUT33_BYTES,"resample len");
+  java.nio.FloatBuffer fb=java.nio.ByteBuffer.wrap(lut33).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+  test(near(fb,0,0f,0f,0f),"corner 0,0,0");
+  test(near(fb,32,1f,0f,0f),"corner 32,0,0");
+  test(near(fb,32*33,0f,1f,0f),"corner 0,32,0");
+  test(near(fb,32*1089,0f,0f,1f),"corner 0,0,32");
+  test(near(fb,35936,1f,1f,1f),"corner 32,32,32");
+  test(near(fb,16*1089+16*33+16,0.5f,0.5f,0.5f),"mid 16,16,16");
+  test(VideoLut.resampleStripTo33Float32(new int[10])==null,"resample bad len");
+ }
+
+ static boolean near(java.nio.FloatBuffer fb,int idx,float r,float g,float b){
+  int o=idx*3;
+  return Math.abs(fb.get(o)-r)<=0.015f&&Math.abs(fb.get(o+1)-g)<=0.015f&&Math.abs(fb.get(o+2)-b)<=0.015f;
+ }
+
+ static void verifyLutMath(String camApk)throws Exception{
+  test("newfilter/new_filter_sunny_day.png".equals(LutMath.assetForFilter(235)),"asset 235");
+  test("newfilter/new_filter_warm_light.png".equals(LutMath.assetForFilter(5207)),"asset 5207");
+  test("newfilter/new_filter_cold_shadow.png".equals(LutMath.assetForFilter(5219)),"asset 5219");
+  test("newfilter/filter_human_gelatin_silver.png".equals(LutMath.assetForFilter(2235)),"asset 2235");
+  for(int skip:new int[]{159,200,201,202,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
+
+  int[] idLut=new int[32768];
+  int[] tintLut=new int[32768];
+  for(int g=0;g<32;g++){
+   for(int b=0;b<32;b++){
+    for(int r=0;r<32;r++){
+     int rv=Math.round(r*255f/31f),gv=Math.round(g*255f/31f),bv=Math.round(b*255f/31f);
+     int idx=g*1024+b*32+r;
+     idLut[idx]=0xFF000000|(rv<<16)|(gv<<8)|bv;
+     tintLut[idx]=0xFF000000|((255-rv)<<16)|(gv<<8)|(255-(bv/2));
+    }
+   }
+  }
+  int[] corners={0xFF000000,0xFFFF0000,0xFF00FF00,0xFF0000FF,0xFFFFFFFF,0x808040C0};
+  int[] pxId=corners.clone();
+  LutMath.applyPixels(pxId,0,pxId.length,idLut,1.0f);
+  for(int i=0;i<5;i++)test(pxId[i]==corners[i],"identity corner "+i);
+  test((pxId[5]&0xFF000000)==0x80000000,"identity alpha");
+  test(Math.abs(((pxId[5]>>>16)&255)-0x80)<=2,"identity mid R");
+  test(Math.abs(((pxId[5]>>>8)&255)-0x40)<=2,"identity mid G");
+  test(Math.abs((pxId[5]&255)-0xC0)<=2,"identity mid B");
+
+  int[] src={0xAA123456,0xFF2080C0,0xFF99AABB};
+  int[] p0=src.clone();
+  LutMath.applyPixels(p0,0,p0.length,tintLut,0.0f);
+  test(Arrays.equals(p0,src),"tint 0");
+  int[] p1=src.clone();
+  LutMath.applyPixels(p1,1,1,tintLut,1.0f);
+  test(p1[0]==src[0]&&p1[2]==src[2],"offset bounds untouched");
+  test(Math.abs(((p1[1]>>>16)&255)-(255-0x20))<=2,"tint1 R");
+  test(Math.abs(((p1[1]>>>8)&255)-0x80)<=2,"tint1 G");
+  test(Math.abs((p1[1]&255)-(255-0xC0/2))<=2,"tint1 B");
+  int[] pHalf=src.clone();
+  LutMath.applyPixels(pHalf,1,1,tintLut,0.5f);
+  int expR=(0x20+(255-0x20))/2,expG=0x80,expB=(0xC0+(255-0xC0/2))/2;
+  test(Math.abs(((pHalf[1]>>>16)&255)-expR)<=2,"tint0.5 R");
+  test(Math.abs(((pHalf[1]>>>8)&255)-expG)<=2,"tint0.5 G");
+  test(Math.abs((pHalf[1]&255)-expB)<=2,"tint0.5 B");
+  test((pHalf[1]&0xFF000000)==0xFF000000,"tint alpha");
+
+  int[] ids={235,5207,5219,2235};
+  int[] outs=new int[ids.length];
+  try(ZipFile z=new ZipFile(camApk)){
+   for(int i=0;i<ids.length;i++){
+    ZipEntry e=z.getEntry("assets/"+LutMath.assetForFilter(ids[i]));
+    test(e!=null,"apk lut exists "+ids[i]);
+    try(InputStream in=z.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"apk lut dims "+ids[i]);
+     int[] table=new int[32768];
+     img.getRGB(0,0,1024,32,table,0,1024);
+     int[] g={0xFF808080};
+     LutMath.applyPixels(g,0,1,table,1.0f);
+     outs[i]=g[0];
+     test(outs[i]!=0xFF808080,"apk lut changes gray "+ids[i]);
+    }
+   }
+  }
+  for(int i=0;i<outs.length;i++)for(int j=i+1;j<outs.length;j++)test(outs[i]!=outs[j],"apk lut distinct "+ids[i]+"/"+ids[j]);
+  int sr=(outs[3]>>>16)&255,sg=(outs[3]>>>8)&255,sb=outs[3]&255;
+  test(Math.abs(sr-sg)<=4&&Math.abs(sg-sb)<=4,"2235 monochrome");
+ }
+
+ static void verifyJpegSplice()throws Exception{
+  test(JpegSplice.findPrimaryEnd(null)==-1,"end null");
+  test(JpegSplice.findPrimaryEnd(new byte[]{})==-1,"end empty");
+  test(JpegSplice.findPrimaryEnd(new byte[]{1,2,3,4})==-1,"end non-jpeg");
+  test(JpegSplice.findPrimaryEnd(new byte[]{(byte)0xFF,(byte)0xD8,(byte)0xFF,(byte)0xE0,0,2})==-1,"end truncated");
+  test(JpegSplice.splice(null,new byte[]{})==null,"splice null");
+
+  byte[] app1=seg(0xE1,new byte[]{'E','x','i','f',0,0,1,2,3,4});
+  byte[] icc=seg(0xE2,new byte[]{'I','C','C','_','P','R','O','F','I','L','E',0,1,1,9,8,7});
+  byte[] dqt=seg(0xDB,new byte[]{0,1,2,3,4});
+  byte[] sof=seg(0xC0,new byte[]{8,0,1,0,1,1,1,0x11,0});
+  byte[] dht=seg(0xC4,new byte[]{0,1,2});
+  byte[] sosHdr=seg(0xDA,new byte[]{1,1,0,0,0x3F,0});
+  byte[] scanOrig={0x12,(byte)0xFF,0x00,0x34,(byte)0xFF,(byte)0xD0,0x56,(byte)0xFF,(byte)0xD9};
+  byte[] gainmap={(byte)0xFF,(byte)0xD8,(byte)0xFF,(byte)0xE0,0,2,(byte)0xFF,(byte)0xDA,0,4,1,2,0x77,(byte)0xFF,(byte)0xD9};
+  byte[] live={'L','I','V','E',10,20,30,40};
+  byte[] trailing=concat(gainmap,live);
+
+  for(boolean le:new boolean[]{true,false}){
+   byte[] mpfPayload=new byte[4+8+2+12+4+32];
+   mpfPayload[0]='M';mpfPayload[1]='P';mpfPayload[2]='F';mpfPayload[3]=0;
+   int t=4;
+   if(le){mpfPayload[t]='I';mpfPayload[t+1]='I';mpfPayload[t+2]=0x2A;mpfPayload[t+3]=0;}
+   else{mpfPayload[t]='M';mpfPayload[t+1]='M';mpfPayload[t+2]=0;mpfPayload[t+3]=0x2A;}
+   putU32(mpfPayload,t+4,8,le);
+   putU16(mpfPayload,t+8,1,le);
+   putU16(mpfPayload,t+10,0xB002,le);
+   putU16(mpfPayload,t+12,7,le);
+   putU32(mpfPayload,t+14,32,le);
+   putU32(mpfPayload,t+18,8+2+12+4,le);
+   byte[] mpfSeg=seg(0xE2,mpfPayload);
+   byte[] soi={(byte)0xFF,(byte)0xD8};
+   byte[] origPrimary=concat(soi,app1,icc,mpfSeg,dqt,sof,dht,sosHdr,scanOrig);
+   int origMpfTiffStart=2+app1.length+icc.length+8;
+   putU32(origPrimary,origMpfTiffStart+8+2+12+4+4,origPrimary.length,le);
+   putU32(origPrimary,origMpfTiffStart+8+2+12+4+16+4,gainmap.length,le);
+   putU32(origPrimary,origMpfTiffStart+8+2+12+4+16+8,origPrimary.length-origMpfTiffStart,le);
+   byte[] orig=concat(origPrimary,trailing);
+   test(JpegSplice.findPrimaryEnd(orig)==origPrimary.length,"primary end "+(le?"LE":"BE"));
+
+   byte[] scanShort={0x22,(byte)0xFF,(byte)0xD9};
+   byte[] scanLong={0x33,0x44,0x55,0x66,0x77,(byte)0xFF,0x00,(byte)0x88,0x11,0x22,0x33,0x44,(byte)0xFF,(byte)0xD9};
+   byte[] dummyApp0=seg(0xE0,new byte[]{'J','F','I','F',0,1,2,3,4,5,6,7,8,9});
+   for(int k=0;k<2;k++){
+    byte[] sc=k==0?scanShort:scanLong;
+    byte[] reenc=concat(soi,dummyApp0,dqt,sof,dht,sosHdr,sc);
+    byte[] out=JpegSplice.splice(orig,reenc);
+    String tag=(le?"LE":"BE")+(k==0?"_short":"_long");
+    test(out!=null,"splice non-null "+tag);
+    int newEnd=JpegSplice.findPrimaryEnd(out);
+    int expectedEnd=2+app1.length+icc.length+mpfSeg.length+dqt.length+sof.length+dht.length+sosHdr.length+sc.length;
+    test(newEnd==expectedEnd,"splice primary end "+tag);
+    byte[] outApp1=Arrays.copyOfRange(out,2,2+app1.length);
+    test(Arrays.equals(outApp1,app1),"app1 preserved "+tag);
+    byte[] outIcc=Arrays.copyOfRange(out,2+app1.length,2+app1.length+icc.length);
+    test(Arrays.equals(outIcc,icc),"icc preserved "+tag);
+    byte[] outTrail=Arrays.copyOfRange(out,newEnd,out.length);
+    test(Arrays.equals(outTrail,trailing),"trailing preserved "+tag);
+    int mpOff=origMpfTiffStart+8+2+12+4;
+    int e0Size=(int)getU32(out,mpOff+4,le);
+    int e1Off=(int)getU32(out,mpOff+16+8,le);
+    test(e0Size==newEnd,"mpf entry0 size "+tag);
+    test(origMpfTiffStart+e1Off==newEnd,"mpf entry1 offset "+tag);
+    test(out[newEnd]==(byte)0xFF&&out[newEnd+1]==(byte)0xD8,"mpf entry1 points to SOI "+tag);
+   }
+  }
+  byte[] simpleOrig=concat(new byte[]{(byte)0xFF,(byte)0xD8},app1,dqt,sof,dht,sosHdr,scanOrig);
+  byte[] simpleRe=concat(new byte[]{(byte)0xFF,(byte)0xD8},dqt,sof,dht,sosHdr,new byte[]{0x11,(byte)0xFF,(byte)0xD9});
+  byte[] simpleOut=JpegSplice.splice(simpleOrig,simpleRe);
+  test(simpleOut!=null&&JpegSplice.findPrimaryEnd(simpleOut)==simpleOut.length,"no trailing splice");
+ }
+
+ static byte[] seg(int marker,byte[] payload){
+  int len=payload.length+2;
+  byte[] out=new byte[4+payload.length];
+  out[0]=(byte)0xFF;out[1]=(byte)marker;
+  out[2]=(byte)((len>>>8)&255);out[3]=(byte)(len&255);
+  System.arraycopy(payload,0,out,4,payload.length);
+  return out;
+ }
+ static byte[] concat(byte[]... parts){
+  int n=0;for(byte[] p:parts)n+=p.length;
+  byte[] out=new byte[n];int o=0;
+  for(byte[] p:parts){System.arraycopy(p,0,out,o,p.length);o+=p.length;}
+  return out;
+ }
+ static void putU16(byte[] b,int off,int v,boolean le){
+  if(le){b[off]=(byte)(v&255);b[off+1]=(byte)((v>>>8)&255);}
+  else{b[off]=(byte)((v>>>8)&255);b[off+1]=(byte)(v&255);}
+ }
+ static void putU32(byte[] b,int off,int v,boolean le){
+  if(le){b[off]=(byte)(v&255);b[off+1]=(byte)((v>>>8)&255);b[off+2]=(byte)((v>>>16)&255);b[off+3]=(byte)((v>>>24)&255);}
+  else{b[off]=(byte)((v>>>24)&255);b[off+1]=(byte)((v>>>16)&255);b[off+2]=(byte)((v>>>8)&255);b[off+3]=(byte)(v&255);}
+ }
+ static long getU32(byte[] b,int off,boolean le){
+  if(le)return (b[off]&255L)|((b[off+1]&255L)<<8)|((b[off+2]&255L)<<16)|((b[off+3]&255L)<<24);
+  return ((b[off]&255L)<<24)|((b[off+1]&255L)<<16)|((b[off+2]&255L)<<8)|(b[off+3]&255L);
+ }
+}
