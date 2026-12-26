@@ -66,7 +66,7 @@ final class Mark extends View {
         p.setStrokeWidth(2);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
     }
     protected void onDraw(Canvas c){
-        float u=Math.min(getHeight(),getWidth())/(id>=4?42f:24f);
+        float u=Math.min(getHeight(),getWidth())/((id==4||id==5)?42f:24f);
         c.translate(getWidth()/2f-12*u,getHeight()/2f-12*u);c.scale(u,u);
         switch(id){
             case 0:c.drawArc(2,2,22,22,136,268,false,p);c.drawLine(12,13,16,8,p);c.drawCircle(12,13,1,p);break;
@@ -75,6 +75,7 @@ final class Mark extends View {
             case 3:c.drawRoundRect(2,3,22,21,3,3,p);c.drawCircle(8,9,1.5f,p);c.drawLines(new float[]{3,18,9,13,9,13,12,16,12,16,17,11,17,11,22,16},p);break;
             case 4:c.drawLines(new float[]{12,3,12,15,7,10,12,15,12,15,17,10,4,20,20,20},p);break;
             case 5:p.setColor(0xff161616);c.drawArc(4,4,20,20,215,285,false,p);c.drawLines(new float[]{3,4,3,10,3,10,9,10},p);break;
+            case 6:c.drawCircle(12,12,9.5f,p);c.drawLine(12,11.5f,12,16.5f,p);c.drawCircle(12,8,0.8f,p);break;
         }
     }
 }

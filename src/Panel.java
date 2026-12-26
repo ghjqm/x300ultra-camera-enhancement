@@ -39,18 +39,19 @@ public final class Panel extends Activity {
  }
 
 
+ private static final String REPO_URL="https://github.com/ghjqm/x300ultra-camera-enhancement";
  private static final int BG=0xff191919, CARD=0xff2b2b2b, WHITE=0xfffafafa, DIM=0xffb3b3b3, INK=0xff191919, CYAN=0xff22bbed;
  private static final int FEATURES=47, RECOMMENDED=7;
- private final String[] names={"总览","拍照","录像","相册"};
- private final String[] titles={"X300 系列相机增强","拍照与人文风格","录像电影风格","相册与调色"};
- private final int[][] groups={{0,1,2,3,5},{2,3},{5},{0,1}};
+ private final String[] names={"总览","拍照","录像","相册","关于"};
+ private final String[] titles={"X300 系列相机增强","拍照与人文风格","录像电影风格","相册与调色","关于与排错"};
+ private final int[][] groups={{0,1,2,3,5},{2,3},{5},{0,1},{}};
  private final Toggle[] switches=new Toggle[6];
  private final TextView[] labels=new TextView[6];
- private final LinearLayout[] tabs=new LinearLayout[4],presets=new LinearLayout[3];
+ private final LinearLayout[] tabs=new LinearLayout[5],presets=new LinearLayout[3];
  private final TextView[] counts=new TextView[3];
  private final int[] modes={RECOMMENDED,FEATURES,0};
- private final ScrollView[] pages=new ScrollView[4];
- private final TextView[] status=new TextView[4],detail=new TextView[4],saveTitle=new TextView[4],hint=new TextView[4],ratio=new TextView[4];
+ private final ScrollView[] pages=new ScrollView[5];
+ private final TextView[] status=new TextView[5],detail=new TextView[5],saveTitle=new TextView[4],hint=new TextView[4],ratio=new TextView[4];
  private final LinearLayout[] save=new LinearLayout[4],undo=new LinearLayout[4];
  private final View[][] bars=new View[4][];
  private TextView number,mode,connection,camInfo,galInfo,devModeInfo,btnAutoDevLabel,btnManualDevLabel;
@@ -95,7 +96,7 @@ public final class Panel extends Activity {
   right.setPadding(dp(5),dp(17),0,0);
   status[i]=line(right,"",12,WHITE,true,0);detail[i]=line(right,"",11,DIM,false,4);
   detail[i].setGravity(Gravity.END);status[i].setGravity(Gravity.END);
-  if(i==0)return;
+  if(i==0||i==4)return;
   LinearLayout progress=box(false);add(body,progress,12);
   bars[i]=new View[groups[i].length];
   for(int k=0;k<bars[i].length;k++){
@@ -211,11 +212,51 @@ public final class Panel extends Activity {
  private void note(LinearLayout c,String title,String body){
   line(c,title,15,WHITE,true,16);line(c,body,14,DIM,false,5).setLineSpacing(dp(4),1);
  }
+ private void about(LinearLayout body){
+  LinearLayout c=card(body,CARD);
+  line(c,"开源仓库",19,WHITE,true,0);
+  line(c,"X300 系列相机增强模块，在保留原厂计算摄影能力的基础上扩展 X500 色彩风格、坐标水印与相册调色。",14,DIM,false,8).setLineSpacing(dp(4),1);
+  TextView urlView=line(c,REPO_URL,13,CYAN,true,12);
+  Runnable openRepo=()->{
+   try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(REPO_URL)));}
+   catch(RuntimeException e){Toast.makeText(this,"未找到可用浏览器",Toast.LENGTH_SHORT).show();}
+  };
+  urlView.setOnClickListener(v->openRepo.run());
+  LinearLayout row=box(false);add(c,row,12);
+  LinearLayout btnOpen=box(false);btnOpen.setGravity(Gravity.CENTER);btnOpen.setMinimumHeight(dp(44));pad(btnOpen,10,8);
+  btnOpen.setBackground(round(WHITE,22,0,0));
+  btnOpen.addView(text("打开 GitHub",13,INK,true));
+  LinearLayout.LayoutParams olp=new LinearLayout.LayoutParams(0,-2,1);olp.rightMargin=dp(6);row.addView(btnOpen,olp);
+  btnOpen.setOnClickListener(v->openRepo.run());
+  LinearLayout btnCopy=box(false);btnCopy.setGravity(Gravity.CENTER);btnCopy.setMinimumHeight(dp(44));pad(btnCopy,10,8);
+  btnCopy.setBackground(round(0xff393939,22,0xff5a5a5a,1));
+  btnCopy.addView(text("复制地址",13,WHITE,true));
+  LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,-2,1);clp.leftMargin=dp(6);row.addView(btnCopy,clp);
+  btnCopy.setOnClickListener(v->{
+   ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+   if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("GitHub",REPO_URL));
+   Toast.makeText(this,"已复制 GitHub 地址",Toast.LENGTH_SHORT).show();
+  });
+
+  c=card(body,CARD);
+  line(c,"可能失效或回落的情况",19,WHITE,true,0);
+  note(c,"01   高效图像（HEIF）与 RAW","柔灰、浓彩、当代电影、晴天（及 X300 Pro 的暖光、冷影、人文银盐）走应用层成片套色，目前仅支持 JPEG。如开启「高效图像」或拍摄 RAW，成片会跳过套色并回落原片，请关闭高效图像改用 JPEG。");
+  note(c,"02   系统 OTA 或更新相机/相册","模块严格校验原厂相机与相册的 DEX 校验和。系统升级或单独更新应用后，总览页会提示「版本不匹配」并自动锁定对应开关，需等待适配新版本。");
+  note(c,"03   保存后未重开或未勾作用域","修改开关或切换机型并保存后，必须在系统应用信息中「强行停止」对应应用再重开；同时需确保 LSPosed 已启用模块并勾选相机和相册。");
+  note(c,"04   临时 Root 重启后失效","使用临时 Root 运行 LSPosed 时，手机重启会清除临时环境导致模块暂停工作；重新激活后强行停止并重开相机或相册即可恢复。");
+  note(c,"05   特殊拍摄模式与慢拍限制","前置镜头、人像/夜景/专业及超高像素模式不走后置基础风格列表；动态照片（实况）或耗时超过 30 秒的多帧慢拍也可能因底层打包链路导致成片套色漏掉。");
+  note(c,"06   录像电影风格的机型差异","X300 Pro 等机型缺少部分原厂录像色表目录，录像风格依赖底层 HAL 对共享内存 3D LUT 的支持；如遇预览卡顿、黑屏或无色彩变化，请在「录像」页关闭该项并重开相机。");
+
+  c=card(body,CARD);
+  line(c,"问题反馈",19,WHITE,true,0);
+  line(c,"如遇到成片回落、闪退或新版本未适配，请先在「总览」开启「诊断日志」复现一次，再前往 GitHub 提交 Issue，附上机型、相机/相册版本号以及拍摄设置（JPEG/HEIF、实况、像素档位）。",14,DIM,false,8).setLineSpacing(dp(4),1);
+ }
  private void buildPage(FrameLayout root,int i){
   ScrollView scroll=pages[i]=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
   root.addView(scroll,-1,-1);LinearLayout body=box(true);body.setPadding(dp(16),dp(12),dp(16),dp(102));scroll.addView(body);
   heading(body,i);
   if(i==0){overview(body);return;}
+  if(i==4){about(body);return;}
   if(i==1){
    feature(body,2,"拍照与人文基础风格","在后置拍照与人文模式的基础菜单中补齐 X500 基础风格（暖光、冷影、晴天、经典电影、当代电影、柔灰、浓彩与人文银盐）。","后置相机   ·   基础","X500");
    feature(body,3,"坐标无框水印","在原厂相机的水印菜单中加入坐标无框模板。开启后，请到相机内选择模板。","照片水印   ·   位置","无框");
@@ -264,6 +305,8 @@ public final class Panel extends Activity {
    hint[i].setText(!ready?"请在 LSPosed 启用模块后重开面板。":!message.isEmpty()?message:dirty?"保存后请强行停止对应应用，再重新打开。":allowed!=63?"部分功能不可用，请查看总览中的版本与作用域。":"配置已读取。修改后请保存并重开对应应用。");
    enabled(save[i],ready&&dirty);enabled(undo[i],dirty);
   }
+  status[4].setText("开源项目");
+  detail[4].setText("V "+version(MOD));
   refreshing=false;
  }
  private void persist(){
@@ -321,9 +364,10 @@ public final class Panel extends Activity {
   recomputeMatch();render();
  }
  private void select(int i){
+  if(i<0||i>=5)i=0;
   if(page==i)pages[i].smoothScrollTo(0,0);
   page=i;
-  for(int j=0;j<4;j++){
+  for(int j=0;j<5;j++){
    pages[j].setVisibility(i==j?View.VISIBLE:View.GONE);tabs[j].setSelected(i==j);
    tabs[j].setBackground(i==j?round(0xff414141,35,0,0):null);
   }
@@ -336,11 +380,11 @@ public final class Panel extends Activity {
   if(b!=null){page=b.getInt("page");saved=b.getInt("saved");draft=b.getInt("draft");savedDev=normalizeDevicePref(b.getString("savedDev"));draftDev=normalizeDevicePref(b.getString("draftDev"));loaded=b.getBoolean("loaded");}
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(BG);
-  for(int i=0;i<4;i++)buildPage(root,i);
-  LinearLayout nav=box(false);nav.setBackground(round(0xff292929,48,0xff101010,4));pad(nav,8,8);nav.setElevation(dp(10));
-  for(int i=0;i<4;i++){
+  for(int i=0;i<5;i++)buildPage(root,i);
+  LinearLayout nav=box(false);nav.setBackground(round(0xff292929,48,0xff101010,4));pad(nav,6,8);nav.setElevation(dp(10));
+  for(int i=0;i<5;i++){
    final int k=i;LinearLayout t=tabs[i]=box(true);t.setGravity(Gravity.CENTER);t.setOnClickListener(v->select(k));
-   t.addView(new Mark(this,i),dp(20),dp(20));line(t,names[i],11,WHITE,true,4).setGravity(Gravity.CENTER);
+   t.addView(new Mark(this,i==4?6:i),dp(20),dp(20));line(t,names[i],11,WHITE,true,4).setGravity(Gravity.CENTER);
    nav.addView(t,new LinearLayout.LayoutParams(0,dp(56),1));
   }
   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);lp.setMargins(dp(16),0,dp(16),dp(10));root.addView(nav,lp);
