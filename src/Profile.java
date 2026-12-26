@@ -3,12 +3,14 @@ import java.util.zip.*;
 import java.util.*;
 final class Profile {
  static final String MOD="cn.pd2547.x500", CAM="com.android.camera", GAL="com.vivo.gallery", FILE="controls", KEY="v1", KEY_V2="v2";
- static final String KEY_DEV="dev", DEV_AUTO="auto", DEV_U="PD2547", DEV_P="PD2502";
+ static final String KEY_DEV="dev", DEV_AUTO="auto", DEV_U="PD2547", DEV_P="PD2502", DEV_S="PD2509";
  static final long[] C={4161218854L,2375855865L,2318157693L,3112353714L,2320983048L,2856117326L,2332495833L,4019188907L};
  static final long[] C55={51090630L,4276343913L,1017728974L,3453992163L,2461651546L,59850654L,74246937L,2301112495L};
  static final long[] C62={0x324f5542L,0x36e86ac1L,0x3ea3f5b5L,0x352bf7c9L,0x5ad85abaL,0xdc254e7eL,0xd387308aL,0x7ace2f48L};
+ static final long[] C65={0xa4806575L,0xef3833d1L,0x2c53303dL,0x055bfd46L,0x10a2fc21L,0x7e350fceL,0x273581efL,0xe91cd062L};
  static final long[] G={2182124895L,1419370822L,2073761775L,3700808814L,4228217956L,3476032701L,1487641759L,3750819625L,3081874910L,2901573102L,3105212523L,3149872333L};
- static final long MIN_CAM_U=160302051L, MIN_CAM_U55=160302055L, MIN_CAM_P=160302062L, MIN_GAL=110008006L;
+ static final long[] G13={0xce46064cL,0x6ed3e67eL,0x0fe3b586L,0x328b694cL,0xdf7cf5a5L,0x3901fa85L,0xeaacbe81L,0x204a5b03L,0x148684f5L,0x7e203023L,0xa3440427L,0xf7af43b4L};
+ static final long MIN_CAM_U=160302051L, MIN_CAM_U55=160302055L, MIN_CAM_P=160302062L, MIN_CAM_S=160302065L, MIN_GAL=110007013L;
  static final int MATCH_NONE=0, MATCH_COMPAT=1, MATCH_EXACT=2;
  static final class ApkMeta{
   final String pkg;final long versionCode;
@@ -94,7 +96,8 @@ final class Profile {
  static long minVersionCode(String device,String pkg){
   if(DEV_U.equals(device)&&CAM.equals(pkg))return MIN_CAM_U;
   if(DEV_P.equals(device)&&CAM.equals(pkg))return MIN_CAM_P;
-  if((DEV_U.equals(device)||DEV_P.equals(device))&&GAL.equals(pkg))return MIN_GAL;
+  if(DEV_S.equals(device)&&CAM.equals(pkg))return MIN_CAM_S;
+  if(isSupportedDevice(device)&&GAL.equals(pkg))return MIN_GAL;
   return -1L;
  }
  private static boolean matchesCrcs(String path,long[] wanted){
@@ -113,6 +116,7 @@ final class Profile {
  static String normalizeDevicePref(String v){
   if(DEV_U.equals(v))return DEV_U;
   if(DEV_P.equals(v))return DEV_P;
+  if(DEV_S.equals(v))return DEV_S;
   return DEV_AUTO;
  }
  static String effectiveDevice(String actual,String pref){
@@ -120,17 +124,19 @@ final class Profile {
   return DEV_AUTO.equals(p)?actual:p;
  }
  static boolean isSupportedDevice(String device){
-  return DEV_U.equals(device)||DEV_P.equals(device);
+  return DEV_U.equals(device)||DEV_P.equals(device)||DEV_S.equals(device);
  }
  static String deviceLabel(String device){
   if(DEV_U.equals(device))return "vivo X300 Ultra (PD2547)";
   if(DEV_P.equals(device))return "vivo X300 Pro (PD2502)";
+  if(DEV_S.equals(device))return "vivo X300 (PD2509)";
   return device==null?"未知设备":device;
  }
  static int cameraVersion(String path){
   if(matchesCrcs(path,C))return 51;
   if(matchesCrcs(path,C55))return 55;
   if(matchesCrcs(path,C62))return 62;
+  if(matchesCrcs(path,C65))return 65;
   return 0;
  }
  static int cameraVersion(String device,String path){
@@ -143,21 +149,36 @@ final class Profile {
   }
   if(DEV_P.equals(device)){
    if(matchesCrcs(path,C62))return 62;
+   if(matchesCrcs(path,C65))return 65;
    ApkMeta meta=readApkMeta(path);
    if(meta==null||!CAM.equals(meta.pkg))return 0;
-   return meta.versionCode>=MIN_CAM_P?62:0;
+   return meta.versionCode>=MIN_CAM_S?65:(meta.versionCode>=MIN_CAM_P?62:0);
+  }
+  if(DEV_S.equals(device)){
+   if(matchesCrcs(path,C65))return 65;
+   ApkMeta meta=readApkMeta(path);
+   if(meta==null||!CAM.equals(meta.pkg))return 0;
+   return meta.versionCode>=MIN_CAM_S?65:0;
   }
   return 0;
+ }
+ static boolean matchesGalleryExact(String path){
+  return matchesCrcs(path,G)||matchesCrcs(path,G13);
  }
  static boolean matchesExact(String device,String pkg,String path){
   if(DEV_U.equals(device)){
    if(CAM.equals(pkg)){int v=cameraVersion(path);return v==51||v==55;}
-   if(GAL.equals(pkg))return matchesCrcs(path,G);
+   if(GAL.equals(pkg))return matchesGalleryExact(path);
    return false;
   }
   if(DEV_P.equals(device)){
-   if(CAM.equals(pkg))return cameraVersion(path)==62;
-   if(GAL.equals(pkg))return matchesCrcs(path,G);
+   if(CAM.equals(pkg)){int v=cameraVersion(path);return v==62||v==65;}
+   if(GAL.equals(pkg))return matchesGalleryExact(path);
+   return false;
+  }
+  if(DEV_S.equals(device)){
+   if(CAM.equals(pkg))return cameraVersion(path)==65;
+   if(GAL.equals(pkg))return matchesGalleryExact(path);
    return false;
   }
   return false;
@@ -172,7 +193,7 @@ final class Profile {
   return MATCH_COMPAT;
  }
  static boolean matches(String device,String pkg,String path){
-  return matchLevel(device,pkg,path)!=MATCH_NONE;
+  return matchLevel(device,pkg,path)==MATCH_EXACT;
  }
  static int bits(String s){return s!=null&&s.matches("[01]{5,6}")?Integer.parseInt(s,2):0;}
  static final String SILVER="humanity_gelatin_silver";
@@ -198,6 +219,9 @@ final class Profile {
   if("muted".equals(id))return 201;
   if("modern".equals(id))return 202;
   return -1;
+ }
+ static int levelOrDefault(int value,int fallback){
+  return Math.min(100,value<0?fallback:value);
  }
  static int styleSynthDefaultLevel(String id){
   return "classicmovie".equals(id)?80:(isStyleSynth(id)?100:-1);

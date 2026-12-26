@@ -37,7 +37,7 @@ public final class Panel extends Activity {
   try { return matchLevel(effectiveDevice(Build.DEVICE, draftDev), pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
   catch (Exception e) { return MATCH_NONE; }
  }
- private boolean check(String pkg) { return checkLevel(pkg) != MATCH_NONE; }
+ private boolean check(String pkg) { return checkLevel(pkg) == MATCH_EXACT; }
 
 
  private static final String REPO_URL="https://github.com/ghjqm/x300ultra-camera-enhancement";
@@ -61,7 +61,8 @@ public final class Panel extends Activity {
  private int saved,draft,allowed,page;
  private String savedDev=DEV_AUTO,draftDev=DEV_AUTO;
  private boolean refreshing,loaded,camScope,galScope;
- private String message="";
+ private static final int REQ_PICK_LOG=1047;
+ private String message="",pickedLogContent;
  private String version(String pkg){
   try{return getPackageManager().getPackageInfo(pkg,0).versionName;}catch(Exception e){return "未读取";}
  }
@@ -151,8 +152,15 @@ public final class Panel extends Activity {
   LinearLayout c=card(body,CARD),r=box(false);add(c,r,0);
   flex(r,text(title,19,WHITE,true));Toggle t=switches[bit]=new Toggle(this);t.setContentDescription(title);
   r.addView(t,dp(52),dp(45));
-  t.setOnCheckedChangeListener((v,on)->{if(refreshing)return;draft=on?draft|(1<<bit):draft&~(1<<bit);message="";render();});
-  c.setOnClickListener(v->{if(t.isEnabled())t.toggle();else Toast.makeText(this,"请在总览检查版本和 LSPosed 作用域",Toast.LENGTH_SHORT).show();});
+  c.setOnClickListener(v->{
+   if(!t.isEnabled()){
+    Toast.makeText(this,store==null?"请先在 LSPosed 启用模块并重开面板":"请在总览检查版本和 LSPosed 作用域",Toast.LENGTH_SHORT).show();
+    return;
+   }
+   draft^=(1<<bit);
+   message="";
+   if(bit==4){persistDiag();}else{render();}
+  });
   line(c,desc,15,DIM,false,6).setLineSpacing(dp(5),1);
   LinearLayout footer=box(false);add(c,footer,16);labels[bit]=line(footer,tag,11,DIM,false,0);labels[bit].setTag(tag);
   View rule=new View(this);rule.setBackgroundColor(0xff494949);
@@ -164,10 +172,12 @@ public final class Panel extends Activity {
   LinearLayout c=card(body,CARD);
   line(c,"适配基线",19,WHITE,true,0);
   line(c,"vivo X300 Ultra   ·   PD2547",14,WHITE,true,12);
-  line(c,"相机  ≥ 16.3.2.51（已验 .51 / .55，更高版本自动兼容）",13,DIM,false,4);
+  line(c,"相机  16.3.2.51 / 16.3.2.55",13,DIM,false,4);
   line(c,"vivo X300 Pro   ·   PD2502",14,WHITE,true,10);
-  line(c,"相机  ≥ 16.3.2.62（兼容 16.3.2.65+）",13,DIM,false,4);
-  line(c,"原厂相册  ≥ 11.0.8.6（双机型通用）",13,DIM,false,8);
+  line(c,"相机  16.3.2.62 / 16.3.2.65",13,DIM,false,4);
+  line(c,"vivo X300   ·   PD2509",14,WHITE,true,10);
+  line(c,"相机  16.3.2.65",13,DIM,false,4);
+  line(c,"原厂相册  11.0.7.13 / 11.0.8.6",13,DIM,false,8);
   View rule=new View(this);rule.setBackgroundColor(0xff494949);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(16);c.addView(rule,lp);
   line(c,"当前设备",16,WHITE,true,15);
   line(c,Build.MODEL+"   ·   "+Build.DEVICE+"   ·   Android "+Build.VERSION.RELEASE+"\n"+Build.DISPLAY,13,DIM,false,7);
@@ -188,9 +198,9 @@ public final class Panel extends Activity {
    Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();
   });
   btnManualDev.setOnClickListener(v->{
-   String[] items={"自动验证（按本机 "+Build.DEVICE+"）","vivo X300 Ultra（PD2547）","vivo X300 Pro（PD2502）"};
-   String[] vals={DEV_AUTO,DEV_U,DEV_P};
-   int checked=DEV_U.equals(draftDev)?1:DEV_P.equals(draftDev)?2:0;
+   String[] items={"自动验证（按本机 "+Build.DEVICE+"）","vivo X300 Ultra（PD2547）","vivo X300 Pro（PD2502）","vivo X300（PD2509）"};
+   String[] vals={DEV_AUTO,DEV_U,DEV_P,DEV_S};
+   int checked=DEV_U.equals(draftDev)?1:DEV_P.equals(draftDev)?2:DEV_S.equals(draftDev)?3:0;
    new AlertDialog.Builder(this)
     .setTitle("选择机型配置")
     .setSingleChoiceItems(items,checked,(d,which)->{
@@ -208,7 +218,149 @@ public final class Panel extends Activity {
   note(c,"02   保存与生效","预设只改变当前选择。保存后，请在系统应用信息中强行停止对应应用，再重新打开。");
   note(c,"03   试拍与隐私","正式拍摄前请检查成片和录像回放。坐标水印会显示拍摄位置，分享前请留意。");
   note(c,"04   异常恢复","如遇黑屏或卡顿，请选“全部关闭”并保存，或在 LSPosed 停用模块，再强行停止并重开相机或相册。");
-  feature(body,4,"诊断日志","记录模块加载与拍摄信息。仅在排查问题时打开，日常使用建议关闭。","独立开关 · 不计入功能数","LOG");
+  feature(body,4,"诊断日志","记录模块加载、拍摄与闪退堆栈。切换后自动保存。开启和关闭都需强行停止并重开对应应用。","已关闭 · 重开应用生效","LOG");
+  diagActions(body);
+ }
+ private void diagActions(LinearLayout body){
+  LinearLayout c=card(body,CARD);
+  line(c,"日志保存在相机或相册的专属目录 files/x300u-log.txt。可导入日志副本，导出时仅含事件摘要。",12,DIM,false,0).setLineSpacing(dp(3),1);
+  LinearLayout row=box(false);add(c,row,10);
+  LinearLayout btnExp=box(false);btnExp.setGravity(Gravity.CENTER);btnExp.setMinimumHeight(dp(44));pad(btnExp,10,8);
+  btnExp.setBackground(round(WHITE,22,0,0));
+  btnExp.addView(text("导出诊断日志",13,INK,true));
+  LinearLayout.LayoutParams elp=new LinearLayout.LayoutParams(0,-2,1);elp.rightMargin=dp(6);row.addView(btnExp,elp);
+  btnExp.setOnClickListener(v->exportDiag(true));
+  LinearLayout btnCp=box(false);btnCp.setGravity(Gravity.CENTER);btnCp.setMinimumHeight(dp(44));pad(btnCp,10,8);
+  btnCp.setBackground(round(0xff393939,22,0xff5a5a5a,1));
+  btnCp.addView(text("复制诊断信息",13,WHITE,true));
+  LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,-2,1);clp.leftMargin=dp(6);row.addView(btnCp,clp);
+  btnCp.setOnClickListener(v->exportDiag(false));
+  LinearLayout btnPick=box(false);btnPick.setGravity(Gravity.CENTER);btnPick.setMinimumHeight(dp(42));pad(btnPick,10,8);
+  btnPick.setBackground(round(0xff343434,21,0xff525252,1));
+  btnPick.addView(text("导入诊断日志副本",12,DIM,true));
+  add(c,btnPick,8);
+  btnPick.setOnClickListener(v->pickLogFile());
+ }
+ private String readStreamTail(java.io.InputStream in,int maxBytes)throws java.io.IOException{
+  if(in==null)return null;
+  java.io.ByteArrayOutputStream baos=new java.io.ByteArrayOutputStream();
+  byte[] buf=new byte[4096];int r;
+  while((r=in.read(buf))>0){if(baos.size()+r>1048576)throw new java.io.IOException("log too large");baos.write(buf,0,r);}
+  byte[] all=baos.toByteArray();
+  if(all.length==0)return "(空文件)";
+  if(all.length<=maxBytes)return new String(all,"UTF-8");
+  return "... (已截取末尾 "+maxBytes+" 字节)\n"+new String(all,all.length-maxBytes,maxBytes,"UTF-8");
+ }
+ private void pickLogFile(){
+  try{
+   Intent it=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+   it.addCategory(Intent.CATEGORY_OPENABLE);
+   it.setType("*/*");
+   startActivityForResult(it,REQ_PICK_LOG);
+  }catch(RuntimeException e){
+   Toast.makeText(this,"未找到可用的文件选择器",Toast.LENGTH_SHORT).show();
+  }
+ }
+ @Override protected void onActivityResult(int req,int res,Intent data){
+  super.onActivityResult(req,res,data);
+  if(req==REQ_PICK_LOG&&res==RESULT_OK&&data!=null&&data.getData()!=null){
+   android.net.Uri uri=data.getData();
+   try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
+    String content=readStreamTail(in,32768);
+    if(content!=null){
+     pickedLogContent=content;
+     Toast.makeText(this,"已导入，请点击导出或复制诊断信息",Toast.LENGTH_SHORT).show();
+     // Export only on an explicit tap.
+     return;
+    }
+   }catch(Throwable ignored){}
+   Toast.makeText(this,"读取所选文件失败",Toast.LENGTH_SHORT).show();
+  }
+ }
+ private long versionCodeOf(String pkg){
+  try{return getPackageManager().getPackageInfo(pkg,0).getLongVersionCode();}catch(Throwable e){return -1L;}
+ }
+ private String levelLabel(int lvl){
+  return lvl==MATCH_EXACT?"EXACT":lvl==MATCH_COMPAT?"COMPAT":"NONE";
+ }
+ private String buildDiagReport(){
+  StringBuilder sb=new StringBuilder();
+  String ts=new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.US).format(new java.util.Date());
+  sb.append("X300 系列相机增强诊断报告\n");
+  sb.append("生成时间: ").append(ts).append('\n');
+  sb.append("模块版本: ").append(version(MOD)).append(" (").append(versionCodeOf(MOD)).append(")\n");
+  sb.append("适配模式: ").append(normalizeDevicePref(savedDev)).append('\n');
+  sb.append("相机版本: ").append(version(CAM)).append(" (").append(versionCodeOf(CAM)).append(") match=").append(levelLabel(checkLevel(CAM))).append(" scope=").append(camScope).append('\n');
+  sb.append("相册版本: ").append(version(GAL)).append(" (").append(versionCodeOf(GAL)).append(") match=").append(levelLabel(checkLevel(GAL))).append(" scope=").append(galScope).append('\n');
+  sb.append("开关状态: saved=").append(Integer.toBinaryString(64|saved).substring(1))
+    .append(" draft=").append(Integer.toBinaryString(64|draft).substring(1))
+    .append(" diag=").append((saved&16)!=0).append('\n');
+  sb.append("LSPosed: ").append(store!=null?"connected":"disconnected").append('\n');
+  if(pickedLogContent!=null)sb.append("\n事件摘要\n").append(PhotoSafety.summary(pickedLogContent));
+  else sb.append("未导入日志副本，仅含配置与版本。\n");
+  return sb.toString();
+ }
+ private String saveReportToDownloads(String content){
+  String name="x300-diag-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.US).format(new java.util.Date())+".txt";
+  try{
+   ContentValues cv=new ContentValues();
+   cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME,name);
+   cv.put(android.provider.MediaStore.Downloads.MIME_TYPE,"text/plain");
+   cv.put(android.provider.MediaStore.Downloads.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS+"/X300CameraPro");
+   android.net.Uri uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+   if(uri!=null){
+    try(java.io.OutputStream os=getContentResolver().openOutputStream(uri,"wt")){
+     if(os!=null){os.write(content.getBytes("UTF-8"));os.flush();}
+    }
+    return "Download/X300CameraPro/"+name;
+   }
+  }catch(Throwable ignored){}
+  try{
+   java.io.File d=getExternalFilesDir(null);
+   if(d!=null){
+    java.io.File out=new java.io.File(d,name);
+    try(java.io.OutputStream os=new java.io.FileOutputStream(out)){
+     os.write(content.getBytes("UTF-8"));os.flush();
+    }
+    return out.getAbsolutePath();
+   }
+  }catch(Throwable ignored){}
+  return null;
+ }
+ private void exportDiag(boolean saveFile){
+  String report=buildDiagReport();
+  ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+  if(!saveFile){
+   if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("X300Diag",report));
+   Toast.makeText(this,"已复制诊断报告",Toast.LENGTH_SHORT).show();
+   return;
+  }
+  String savedPath=saveReportToDownloads(report);
+  Toast.makeText(this,savedPath!=null?"已保存："+savedPath:"保存失败，可点击复制或分享",Toast.LENGTH_LONG).show();
+  ScrollView sv=new ScrollView(this);
+  TextView tv=new TextView(this);
+  tv.setText(report);tv.setTextColor(WHITE);tv.setTextSize(11);
+  tv.setTypeface(Typeface.MONOSPACE);tv.setTextIsSelectable(true);
+  int p=dp(12);tv.setPadding(p,p,p,p);
+  sv.addView(tv);
+  new AlertDialog.Builder(this)
+   .setTitle(savedPath!=null?"诊断日志已导出":"诊断日志预览")
+   .setView(sv)
+   .setPositiveButton("复制全部",(d,w)->{
+    if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("X300Diag",report));
+    Toast.makeText(this,"已复制诊断报告",Toast.LENGTH_SHORT).show();
+   })
+   .setNeutralButton("分享日志",(d,w)->{
+    try{
+     Intent it=new Intent(Intent.ACTION_SEND);
+     it.setType("text/plain");
+     it.putExtra(Intent.EXTRA_SUBJECT,"X300 Camera Diag");
+     it.putExtra(Intent.EXTRA_TEXT,report);
+     startActivity(Intent.createChooser(it,"分享诊断日志"));
+    }catch(RuntimeException e){Toast.makeText(this,"未找到可分享的应用",Toast.LENGTH_SHORT).show();}
+   })
+   .setNegativeButton("关闭",null)
+   .show();
  }
  private void note(LinearLayout c,String title,String body){
   line(c,title,15,WHITE,true,16);line(c,body,14,DIM,false,5).setLineSpacing(dp(4),1);
@@ -241,16 +393,17 @@ public final class Panel extends Activity {
 
   c=card(body,CARD);
   line(c,"可能失效或回落的情况",19,WHITE,true,0);
-  note(c,"01   高效图像（HEIF）与 RAW","柔灰、浓彩、当代电影、晴天（及 X300 Pro 的暖光、冷影、人文银盐）走应用层成片套色，目前仅支持 JPEG。如开启「高效图像」或拍摄 RAW，成片会跳过套色并回落原片，请关闭高效图像改用 JPEG。");
-  note(c,"02   系统 OTA 或更新相机/相册","高于基线版本的相机和相册会自动进入「兼容放行」模式，启动时动态定位内部类，无需等待适配；低于基线的旧版本仍会锁定。如大版本更新导致个别功能失效，请开诊断日志并反馈。");
+  note(c,"01   高效图像（HEIF）与 RAW","柔灰由原厂处理。浓彩、当代电影、晴天（及 X300 Pro 的暖光、冷影、人文银盐）走应用层成片套色，目前仅支持 JPEG。如开启「高效图像」或拍摄 RAW，成片会跳过套色并回落原片，请关闭高效图像改用 JPEG。");
+  note(c,"02   系统 OTA 或更新相机/相册","仅对已核验的应用代码启用增强。系统升级后若显示未知版本，对应增强会暂停。");
   note(c,"03   保存后未重开或未勾作用域","修改开关或切换机型并保存后，必须在系统应用信息中「强行停止」对应应用再重开；同时需确保 LSPosed 已启用模块并勾选相机和相册。");
   note(c,"04   临时 Root 重启后失效","使用临时 Root 运行 LSPosed 时，手机重启会清除临时环境导致模块暂停工作；重新激活后强行停止并重开相机或相册即可恢复。");
-  note(c,"05   特殊拍摄模式与慢拍限制","前置镜头、夜景/专业及超高像素模式不走后置基础风格列表；动态照片（实况）或耗时超过 30 秒的多帧慢拍也可能因底层打包链路导致成片套色漏掉。");
-  note(c,"06   录像电影风格的机型差异","X300 Pro 等机型缺少部分原厂录像色表目录，录像风格依赖底层 HAL 对共享内存 3D LUT 的支持；如遇预览卡顿、黑屏或无色彩变化，请在「录像」页关闭该项并重开相机。");
+  note(c,"05   特殊拍摄模式与慢拍限制","前置镜头、夜景/专业及超高像素模式不走后置基础风格列表；缺少拍摄参数、内存不足、并发处理或超过 5200 万像素时，模块会跳过 JPEG 套色。");
+  note(c,"06   录像电影风格的机型差异","X300 / X300 Pro 等机型缺少部分原厂录像色表目录，录像风格依赖底层 HAL 对共享内存 3D LUT 的支持；如遇预览卡顿、黑屏或无色彩变化，请在「录像」页关闭该项并重开相机。");
 
   c=card(body,CARD);
   line(c,"问题反馈",19,WHITE,true,0);
-  line(c,"如遇到成片回落、闪退或新版本未适配，请先在「总览」开启「诊断日志」复现一次，再前往 GitHub 提交 Issue，附上机型、相机/相册版本号以及拍摄设置（JPEG/HEIF、实况、像素档位）。",14,DIM,false,8).setLineSpacing(dp(4),1);
+  line(c,"如遇到成片回落、闪退或新版本未适配，请先在「总览」开启「诊断日志」（切换即保存，重开对应应用生效），强行停止并重开相机复现一次，再点击下方按钮导出或选择日志文件前往 GitHub 提交 Issue。",14,DIM,false,8).setLineSpacing(dp(4),1);
+  diagActions(body);
  }
  private void buildPage(FrameLayout root,int i){
   ScrollView scroll=pages[i]=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
@@ -289,8 +442,14 @@ public final class Panel extends Activity {
   mode.setText(ready?preset:"等待连接");
   for(int i=0;i<6;i++){
    boolean ok=ready&&(allowed&(1<<i))!=0;
-   enabled(switches[i],ok);switches[i].setChecked((draft&(1<<i))!=0);
-   labels[i].setText(ok?(String)labels[i].getTag():ready?"未匹配 · 查看总览":"等待 LSPosed");
+   boolean on=(draft&(1<<i))!=0;
+   enabled(switches[i],ok);switches[i].setChecked(on);
+   if(i==4){
+    labels[i].setText(!ready?"等待 LSPosed":on?"已开启 · 重开应用生效":"已关闭 · 重开应用生效");
+    labels[i].setTextColor(ready&&on?CYAN:DIM);
+   }else{
+    labels[i].setText(ok?(String)labels[i].getTag():ready?"未匹配 · 查看总览":"等待 LSPosed");
+   }
   }
   for(int i=0;i<4;i++){
    int total=0;
@@ -320,15 +479,30 @@ public final class Panel extends Activity {
   }catch(RuntimeException e){message="保存失败，请检查 LSPosed 连接。";}
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();render();
  }
+ private void persistDiag(){
+  if(store==null)return;
+  int target=(saved&~16)|(draft&16);
+  String s=Integer.toBinaryString(64|target).substring(1);
+  try{
+   store.edit().putString(KEY_V2,s).apply();
+   if(!s.equals(store.getString(KEY_V2,"")))throw new IllegalStateException();
+   saved=target;
+   Toast.makeText(this,(target&16)!=0?"已保存开启，请强行停止并重开对应应用":"已保存关闭，请强行停止并重开对应应用",Toast.LENGTH_LONG).show();
+  }catch(RuntimeException e){
+   draft=(draft&~16)|(saved&16);
+   Toast.makeText(this,"诊断日志保存失败，请检查 LSPosed 连接",Toast.LENGTH_LONG).show();
+  }
+  render();
+ }
  private String report(String pkg,int level,boolean scope){
-  String state=level==MATCH_NONE?"低于基线或不支持":level==MATCH_EXACT?(store==null?"已验证":scope?"已匹配":"未勾选作用域"):(store==null?"兼容放行":scope?"兼容放行（高于基线）":"未勾选作用域");
+  String state=level==MATCH_NONE?"低于基线或不支持":level==MATCH_EXACT?(store==null?"已验证":scope?"已匹配":"未勾选作用域"):"未知版本 · 已暂停";
   return (pkg.equals(CAM)?"相机  ":"相册  ")+version(pkg)+"   ·   "+state;
  }
  private void recomputeMatch(){
   int g=checkLevel(GAL),c=checkLevel(CAM);
   if(store!=null){
-   allowed=(g!=MATCH_NONE&&galScope?3:0)|(c!=MATCH_NONE&&camScope?44:0);
-   if(allowed!=0)allowed|=16;
+   allowed=(g==MATCH_EXACT&&galScope?3:0)|(c==MATCH_EXACT&&camScope?44:0);
+   allowed|=16;
   }else{
    allowed=0;
   }

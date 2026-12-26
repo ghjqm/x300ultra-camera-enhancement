@@ -4,7 +4,6 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.*;
 import android.view.View;
-import android.widget.CompoundButton;
 
 final class Dial extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -80,13 +79,16 @@ final class Mark extends View {
     }
 }
 
-final class Toggle extends CompoundButton {
+final class Toggle extends View {
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-    Toggle(Context c){super(c);setButtonDrawable(null);setBackground(null);setWillNotDraw(false);}
+    private boolean checked;
+    Toggle(Context c){super(c);setClickable(false);setFocusable(false);}
+    boolean isChecked(){return checked;}
+    void setChecked(boolean v){if(checked!=v){checked=v;invalidate();}}
     @Override public CharSequence getAccessibilityClassName(){return "android.widget.Switch";}
-    protected void onDraw(Canvas c){
+    @Override protected void onDraw(Canvas c){
         float u=getWidth()/52f;c.translate(0,(getHeight()-32*u)/2);c.scale(u,u);
-        p.setColor(isChecked()?Color.WHITE:0xff535355);c.drawRoundRect(0,0,52,32,16,16,p);
-        p.setColor(isChecked()?0xff141414:0xffeeeeee);c.drawCircle(isChecked()?36:16,16,13,p);
+        p.setColor(checked?Color.WHITE:0xff535355);c.drawRoundRect(0,0,52,32,16,16,p);
+        p.setColor(checked?0xff141414:0xffeeeeee);c.drawCircle(checked?36:16,16,13,p);
     }
 }

@@ -63,6 +63,7 @@ final class PhotoLut {
   if (ctx == null || src == null || src.isRecycled() || intensity <= 0.001f) return src;
   int[] lut = loadLut(ctx, filterType);
   if (lut == null) return src;
+  if ((long)src.getWidth()*src.getHeight()>2000000L) return src;
   Bitmap copy = src.copy(Bitmap.Config.ARGB_8888, true);
   if (copy == null) return src;
   if (applyInPlace(copy, lut, intensity)) return copy;
@@ -125,6 +126,12 @@ final class PhotoLut {
   if (lut == null) return null;
 
   BitmapFactory.Options opts = new BitmapFactory.Options();
+  opts.inJustDecodeBounds = true;
+  BitmapFactory.decodeByteArray(orig, 0, primaryEnd, opts);
+  Runtime rt = Runtime.getRuntime();
+  long free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory());
+  if (!PhotoSafety.fits(opts.outWidth, opts.outHeight, orig.length, free)) return null;
+  opts.inJustDecodeBounds = false;
   opts.inMutable = true;
   opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
   opts.inPreferredColorSpace = null;

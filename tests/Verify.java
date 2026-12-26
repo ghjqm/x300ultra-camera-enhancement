@@ -18,12 +18,13 @@ public class Verify {
    String pkg=i==0?CAM:GAL;
    test(matches(dev,pkg,args[i]),"stock "+pkg);
    test(matchLevel(dev,pkg,args[i])==MATCH_EXACT,"stock exact "+pkg);
-   test(!matches("PD2509",pkg,args[i]),"wrong device");
+   test(!matches("PD9999",pkg,args[i]),"wrong device");
    test(!matches(dev,pkg,args[1-i]),"wrong package");
    long[] a=i==0?C:G;
    for(int d=0;d<a.length;d++){
     a[d]^=1;
     try{
+     test(!matches(dev,pkg,args[i]),"unverified app blocked "+d);
      test(!matchesExact(dev,pkg,args[i]),"wrong crc exact "+d);
      test(matchLevel(dev,pkg,args[i])==MATCH_COMPAT,"wrong crc compat "+d);
     }finally{a[d]^=1;}
@@ -156,11 +157,11 @@ public class Verify {
   for(String id:BASIC)test(isTrackedStyle(id),"tracked "+id);
   test(isTrackedStyle(SILVER)&&!isTrackedStyle("other")&&!isTrackedStyle(null),"tracked silver");
   test(cameraVersion(args[0])==51,"cam51 version");
-  test(DEV_AUTO.equals(normalizeDevicePref(null))&&DEV_AUTO.equals(normalizeDevicePref(""))&&DEV_AUTO.equals(normalizeDevicePref("PD2509")),"norm dev invalid");
-  test(DEV_U.equals(normalizeDevicePref("PD2547"))&&DEV_P.equals(normalizeDevicePref("PD2502")),"norm dev valid");
-  test("PD2547".equals(effectiveDevice("PD2547","auto"))&&"PD2502".equals(effectiveDevice("PD2547","PD2502"))&&"PD2547".equals(effectiveDevice("PD2509","PD2547")),"effective device");
-  test(isSupportedDevice("PD2547")&&isSupportedDevice("PD2502")&&!isSupportedDevice("PD2509")&&!isSupportedDevice(null),"supported device");
-  test(deviceLabel("PD2547").contains("Ultra")&&deviceLabel("PD2502").contains("Pro")&&"PD2509".equals(deviceLabel("PD2509")),"device label");
+  test(DEV_AUTO.equals(normalizeDevicePref(null))&&DEV_AUTO.equals(normalizeDevicePref(""))&&DEV_AUTO.equals(normalizeDevicePref("PD9999")),"norm dev invalid");
+  test(DEV_U.equals(normalizeDevicePref("PD2547"))&&DEV_P.equals(normalizeDevicePref("PD2502"))&&DEV_S.equals(normalizeDevicePref("PD2509")),"norm dev valid");
+  test("PD2547".equals(effectiveDevice("PD2547","auto"))&&"PD2502".equals(effectiveDevice("PD2547","PD2502"))&&"PD2547".equals(effectiveDevice("PD9999","PD2547"))&&"PD2509".equals(effectiveDevice("PD9999","PD2509")),"effective device");
+  test(isSupportedDevice("PD2547")&&isSupportedDevice("PD2502")&&isSupportedDevice("PD2509")&&!isSupportedDevice("PD9999")&&!isSupportedDevice(null),"supported device");
+  test(deviceLabel("PD2547").contains("Ultra")&&deviceLabel("PD2502").contains("Pro")&&deviceLabel("PD2509").contains("X300")&&"PD9999".equals(deviceLabel("PD9999")),"device label");
 
   java.util.List<String> proPhoto=java.util.Arrays.asList("marca","yogurt","stylecolor_humanities_black_and_white","stylecolor_film","stylecolor_vivid","humanities_fuji_nc","positive","clear_blue","ricoh_gr","ricoh_positive","cold_white","divider","grapefruit","nightwind");
   java.util.List<?> proPhotoOut=inject("photo",proPhoto);
@@ -178,7 +179,7 @@ public class Verify {
    test(matches(dev,CAM,args[3]),"cam55 matches");
    test(matchLevel(dev,CAM,args[3])==MATCH_EXACT,"cam55 exact");
    test(cameraVersion(args[3])==55,"cam55 version");
-   test(!matches("PD2509",CAM,args[3]),"cam55 wrong device");
+   test(!matches("PD9999",CAM,args[3]),"cam55 wrong device");
    test(!matches(dev,GAL,args[3]),"cam55 wrong package");
    for(int d=0;d<C55.length;d++){
     C55[d]^=1;
@@ -208,7 +209,7 @@ public class Verify {
    test(cameraVersion("PD2547",args[4])==55,"cam62 PD2547 version fallback");
    test(!matches("PD2502",CAM,args[0])&&matchLevel("PD2502",CAM,args[0])==MATCH_NONE,"PD2502 rejects cam51 below baseline");
    test(!matches("PD2502",CAM,args[3])&&matchLevel("PD2502",CAM,args[3])==MATCH_NONE,"PD2502 rejects cam55 below baseline");
-   test(!matches("PD2509",CAM,args[4]),"cam62 rejects PD2509");
+   test(!matches("PD9999",CAM,args[4]),"cam62 rejects PD9999");
    test(!matches("PD2502",GAL,args[4]),"cam62 wrong package");
    test(matches("PD2502",GAL,args[5])&&matchLevel("PD2502",GAL,args[5])==MATCH_EXACT,"pro gal matches");
    for(int d=0;d<C62.length;d++){
@@ -241,8 +242,12 @@ public class Verify {
    }
    verifyStyleAssets("cam62",args[4]);
   }
+  if(args.length>=8){
+   verifyStd65(args[0],args[1],args[3],args[4],args[6],args[7]);
+  }
   verifyLutMath(args[0]);
   verifyJpegSplice();
+  verifyPhotoSafety();
   if(args.length>=3)verifyVideoLut(args[0],args[2]);
   System.out.println("PASS "+n+" checks");
  }
@@ -259,11 +264,11 @@ public class Verify {
   try{
    Path p65=writePatchedManifestApk(tmpDir.resolve("p65.apk"),cam62,160302062,160302065);
    test(matchLevel("PD2502",CAM,p65.toString())==MATCH_COMPAT,"p65 compat");
-   test(matches("PD2502",CAM,p65.toString()),"p65 matches");
+   test(!matches("PD2502",CAM,p65.toString()),"unverified p65 disabled");
    test(!matchesExact("PD2502",CAM,p65.toString()),"p65 not exact");
-   test(cameraVersion("PD2502",p65.toString())==62,"p65 camVer 62");
+   test(cameraVersion("PD2502",p65.toString())==65,"p65 camVer 65");
    test(matchLevel("PD2502",GAL,p65.toString())==MATCH_NONE,"p65 wrong pkg");
-   test(matchLevel("PD2509",CAM,p65.toString())==MATCH_NONE,"p65 wrong dev");
+   test(matchLevel("PD9999",CAM,p65.toString())==MATCH_NONE,"p65 wrong dev");
 
    Path p61=writePatchedManifestApk(tmpDir.resolve("p61.apk"),cam62,160302062,160302061);
    test(matchLevel("PD2502",CAM,p61.toString())==MATCH_NONE,"p61 locked");
@@ -279,9 +284,15 @@ public class Verify {
    Path gNew=writePatchedManifestApk(tmpDir.resolve("gnew.apk"),gal,110008006,110008009);
    test(matchLevel("PD2547",GAL,gNew.toString())==MATCH_COMPAT,"gnew compat U");
    test(matchLevel("PD2502",GAL,gNew.toString())==MATCH_COMPAT,"gnew compat P");
-   Path gOld=writePatchedManifestApk(tmpDir.resolve("gold.apk"),gal,110008006,110008005);
+   test(matchLevel("PD2509",GAL,gNew.toString())==MATCH_COMPAT,"gnew compat S");
+   Path gMid=writePatchedManifestApk(tmpDir.resolve("gmid.apk"),gal,110008006,110008005);
+   test(matchLevel("PD2547",GAL,gMid.toString())==MATCH_COMPAT,"gmid compat U");
+   test(matchLevel("PD2502",GAL,gMid.toString())==MATCH_COMPAT,"gmid compat P");
+   test(matchLevel("PD2509",GAL,gMid.toString())==MATCH_COMPAT,"gmid compat S");
+   Path gOld=writePatchedManifestApk(tmpDir.resolve("gold.apk"),gal,110008006,110007012);
    test(matchLevel("PD2547",GAL,gOld.toString())==MATCH_NONE,"gold locked U");
    test(matchLevel("PD2502",GAL,gOld.toString())==MATCH_NONE,"gold locked P");
+   test(matchLevel("PD2509",GAL,gOld.toString())==MATCH_NONE,"gold locked S");
   }finally{
    try(java.util.stream.Stream<Path> s=Files.walk(tmpDir)){
     s.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(IOException ignored){}});
@@ -332,6 +343,66 @@ public class Verify {
   test((CAM+".storage_ext.photo.request.g").equals(m.get("ThumbnailSavingRequest.java")),label+" ThumbnailSavingRequest");
   test((CAM+".storage_ext.photo.request.h").equals(m.get("UFSThumbnailSavingRequest.java")),label+" UFSThumbnailSavingRequest");
   test((CAM+".module.photobase.x0").equals(m.get("PhotoBaseContext.java")),label+" PhotoBaseContext");
+ }
+ static void verifyStd65(String cam51,String gal,String cam55,String cam62,String cam65,String gal13)throws Exception{
+  ApkMeta mc=readApkMeta(cam65),mg=readApkMeta(gal13);
+  test(mc!=null&&CAM.equals(mc.pkg)&&mc.versionCode==160302065L,"meta cam65");
+  test(mg!=null&&GAL.equals(mg.pkg)&&mg.versionCode==110007013L,"meta gal13");
+  test(matchLevel("PD2509",CAM,cam65)==MATCH_EXACT&&cameraVersion("PD2509",cam65)==65,"PD2509 exact cam65");
+  test(matchLevel("PD2502",CAM,cam65)==MATCH_EXACT&&cameraVersion("PD2502",cam65)==65,"PD2502 exact cam65");
+  test(matchLevel("PD2547",CAM,cam65)==MATCH_COMPAT&&cameraVersion("PD2547",cam65)==55,"PD2547 compat cam65");
+  test(matchLevel("PD2509",GAL,gal13)==MATCH_EXACT&&matchLevel("PD2509",GAL,gal)==MATCH_EXACT,"PD2509 exact gal13/gal");
+  test(matchLevel("PD2547",GAL,gal13)==MATCH_EXACT&&matchLevel("PD2502",GAL,gal13)==MATCH_EXACT,"U/P exact gal13");
+  test(matchLevel("PD2509",CAM,cam51)==MATCH_NONE&&matchLevel("PD2509",CAM,cam55)==MATCH_NONE&&matchLevel("PD2509",CAM,cam62)==MATCH_NONE,"PD2509 rejects older cams");
+  test(matchLevel("PD2509",CAM,gal13)==MATCH_NONE&&matchLevel("PD2509",GAL,cam65)==MATCH_NONE,"PD2509 rejects swapped pkgs");
+  test(matchLevel("PD9999",CAM,cam65)==MATCH_NONE&&matchLevel("PD9999",GAL,gal13)==MATCH_NONE,"PD9999 rejects std apks");
+  for(int d=0;d<C65.length;d++){
+   C65[d]^=1;
+   try{
+    test(!matchesExact("PD2509",CAM,cam65)&&!matchesExact("PD2502",CAM,cam65),"cam65 wrong crc exact "+d);
+    test(matchLevel("PD2509",CAM,cam65)==MATCH_COMPAT&&matchLevel("PD2502",CAM,cam65)==MATCH_COMPAT,"cam65 wrong crc compat "+d);
+   }finally{C65[d]^=1;}
+  }
+  for(int d=0;d<G13.length;d++){
+   G13[d]^=1;
+   try{
+    test(!matchesExact("PD2509",GAL,gal13),"gal13 wrong crc exact "+d);
+    test(matchLevel("PD2509",GAL,gal13)==MATCH_COMPAT,"gal13 wrong crc compat "+d);
+   }finally{G13[d]^=1;}
+  }
+  Path tmpDir=Files.createTempDirectory("x500-std65-");
+  try{
+   Path s68=writePatchedManifestApk(tmpDir.resolve("s68.apk"),cam65,160302065,160302068);
+   test(matchLevel("PD2509",CAM,s68.toString())==MATCH_COMPAT&&cameraVersion("PD2509",s68.toString())==65,"s68 compat");
+   Path s64=writePatchedManifestApk(tmpDir.resolve("s64.apk"),cam65,160302065,160302064);
+   test(matchLevel("PD2509",CAM,s64.toString())==MATCH_NONE,"s64 locked");
+  }finally{
+   try(java.util.stream.Stream<Path> s=Files.walk(tmpDir)){
+    s.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(IOException ignored){}});
+   }
+  }
+  for(int id:new int[]{200,201,202,235})test(LutMath.assetForFilter(id,65)!=null,"cam65 lut "+id);
+  for(int skip:new int[]{5207,5219,2235,159,0,-1})test(LutMath.assetForFilter(skip,65)==null,"cam65 native/null "+skip);
+  verifyDexMap("s65",cam65,true);
+  try(ZipFile sz=new ZipFile(cam65)){
+   for(int id:new int[]{200,201,202,235}){
+    ZipEntry e=sz.getEntry("assets/"+LutMath.assetForFilter(id,65));
+    test(e!=null,"std apk lut exists "+id);
+    try(InputStream in=sz.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"std apk lut dims "+id);
+    }
+   }
+   for(String vid:new String[]{"5207","5219"}){
+    ZipEntry e=sz.getEntry("assets/"+VideoLut.basePngAsset(vid));
+    test(e!=null,"std cam base png "+vid);
+    try(InputStream in=sz.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"std cam base dims "+vid);
+    }
+   }
+  }
+  verifyStyleAssets("cam65",cam65);
  }
  static void verifyStyleAssets(String label,String camApk)throws Exception{
   String[] paths={
@@ -435,8 +506,8 @@ public class Verify {
   for(int skip:new int[]{5207,5219,2235,159,0,-1})test(LutMath.assetForFilter(skip,55)==null,"ota55 native/null "+skip);
   for(int id:new int[]{200,201,202,235,5207,5219,2235})test(LutMath.assetForFilter(id,51)!=null,"cam51 asset "+id);
   for(int skip:new int[]{159,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
-  test(LutMath.shouldSuppressHalFilter(201),"suppress 201");
-  for(int id:new int[]{200,202,235,159,5207,5219,2235,0,-1})test(!LutMath.shouldSuppressHalFilter(id),"no suppress "+id);
+  test(!LutMath.needsPhotoOverlay(201,51),"native muted only");
+  for(int id:new int[]{200,202,235,159,5207,5219,2235,0,-1})test(LutMath.needsPhotoOverlay(id,51)==(LutMath.assetForFilter(id,51)!=null),"overlay available "+id);
 
   int[] idLut=new int[32768];
   int[] tintLut=new int[32768];
@@ -500,6 +571,48 @@ public class Verify {
   test(Math.abs(sr-sg)<=4&&Math.abs(sg-sb)<=4,"2235 monochrome");
  }
 
+ static void verifyPhotoSafety()throws Exception{
+  PhotoSafety state=new PhotoSafety();
+  PhotoSafety.Filter a=new PhotoSafety.Filter(201,.5f,1),b=new PhotoSafety.Filter(200,.7f,2);
+  state.remember(11,a,1);
+  state.remember(12,b,2);
+  test(state.acquire(13,null,3)==null,"unknown capture");
+  test(state.acquire(12,null,4)==b,"out of order B");
+  test(state.acquire(14,a,5)==null,"concurrent capture");
+  state.release();
+  test(state.acquire(11,null,6)==a,"out of order A");
+  state.release();
+  test(state.acquire(11,b,7)==null,"PAP then write");
+  test(state.acquire(15,a,8)==a,"direct write");
+  state.release();
+  state.remember(15,a,9);
+  test(state.acquire(15,null,10)==null,"write then PAP");
+  state.remember(16,b,10);
+  test(state.acquire(16,null,60011)==null,"expired filter");
+  state.remember(17,new PhotoSafety.Filter(200,.8f,60011),60011);
+  test(state.acquire(17,new PhotoSafety.Filter(235,.8f,60012),60012)==null,"conflicting ID");
+  test(state.acquire(0,a,60013)==null,"invalid ID");
+  test(state.acquire(18,b,60013)==null,"stale direct request");
+  test(levelOrDefault(0,80)==0&&levelOrDefault(-1,80)==80,"zero intensity");
+  test(!PhotoSafety.fits(16384,12288,4000000,Long.MAX_VALUE),"200MP");
+  test(!PhotoSafety.fits(8000,6250,9000000,200000000),"low memory");
+  test(PhotoSafety.fits(4096,3072,5000000,300000000),"normal memory");
+  test(PhotoSafety.summary("01-01 12:30:00.000 23 CRASH /sdcard/test.jpg").equals("CRASH x 1\n"),"private log");
+  java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("x300-io");
+  java.nio.file.Path file=dir.resolve("probe.jpg");
+  byte[] first={(byte)255,(byte)216,(byte)255,(byte)218,0,2,1,(byte)255,(byte)217,7};
+  byte[] next=first.clone();next[6]=2;
+  try{
+   java.nio.file.Files.write(file,first);
+   test(!PhotoSafety.replace(file,first,new byte[]{1,2}),"invalid write");
+   byte[] bad=next.clone();bad[9]=9;
+   test(!PhotoSafety.replace(file,first,bad),"tail changed");
+   test(Arrays.equals(first,PhotoSafety.read(file)),"kept original");
+   test(PhotoSafety.replace(file,first,next),"atomic replacement");
+   test(!PhotoSafety.replace(file,first,first),"stale callback");
+   test(Arrays.equals(next,PhotoSafety.read(file)),"kept newer bytes");
+  }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(dir);}
+ }
  static void verifyJpegSplice()throws Exception{
   test(JpegSplice.findPrimaryEnd(null)==-1,"end null");
   test(JpegSplice.findPrimaryEnd(new byte[]{})==-1,"end empty");
@@ -538,6 +651,11 @@ public class Verify {
    putU32(origPrimary,origMpfTiffStart+8+2+12+4+16+4,gainmap.length,le);
    putU32(origPrimary,origMpfTiffStart+8+2+12+4+16+8,origPrimary.length-origMpfTiffStart,le);
    byte[] orig=concat(origPrimary,trailing);
+   byte[] reordered=concat(soi,app1,icc,dqt,mpfSeg,sof,dht,sosHdr,scanOrig,trailing);
+   int moved=origMpfTiffStart+dqt.length;
+   putU32(reordered,moved+26+4,origPrimary.length,le);
+   putU32(reordered,moved+26+16+4,gainmap.length,le);
+   putU32(reordered,moved+26+16+8,origPrimary.length-moved,le);
    test(JpegSplice.findPrimaryEnd(orig)==origPrimary.length,"primary end "+(le?"LE":"BE"));
 
    byte[] scanShort={0x22,(byte)0xFF,(byte)0xD9};
@@ -549,6 +667,11 @@ public class Verify {
     byte[] out=JpegSplice.splice(orig,reenc);
     String tag=(le?"LE":"BE")+(k==0?"_short":"_long");
     test(out!=null,"splice non-null "+tag);
+    byte[] relocated=JpegSplice.splice(reordered,reenc);
+    test(Arrays.equals(out,relocated),"MPF relocated "+tag);
+    byte[] invalid=reordered.clone();
+    putU32(invalid,moved+26+16+8,origPrimary.length-moved+1,le);
+    test(JpegSplice.splice(invalid,reenc)==null,"invalid gainmap "+tag);
     int newEnd=JpegSplice.findPrimaryEnd(out);
     int expectedEnd=2+app1.length+icc.length+mpfSeg.length+dqt.length+sof.length+dht.length+sosHdr.length+sc.length;
     test(newEnd==expectedEnd,"splice primary end "+tag);

@@ -1,15 +1,16 @@
-param([Parameter(Mandatory=$true)][string]$ApkDir,[string]$Cam55Apk="",[string]$ProCamApk="",[string]$ProGalApk="")
+param([Parameter(Mandatory=$true)][string]$ApkDir,[string]$Cam55Apk="",[string]$ProCamApk="",[string]$ProGalApk="",[string]$StdCamApk="",[string]$StdGalApk="")
 $ErrorActionPreference='Stop'
 $java='D:\AndroidDev\jdk-17.0.21.1+2\bin'
 $bt='D:\AndroidDev\sdk\build-tools\35.0.0'
-$apk=Join-Path $PSScriptRoot 'release\X300UltraX500Pro-0.5.4.apk'
+$apk=Join-Path $PSScriptRoot 'release\X300UltraX500Pro-0.5.11.apk'
 $tmp=Join-Path $env:TEMP ('x500-check-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
-& "$java\javac.exe" -d $tmp "$PSScriptRoot\src\Profile.java" "$PSScriptRoot\src\DexLocator.java" "$PSScriptRoot\src\LutMath.java" "$PSScriptRoot\src\JpegSplice.java" "$PSScriptRoot\src\VideoLut.java" "$PSScriptRoot\tests\Verify.java"
+& "$java\javac.exe" -d $tmp "$PSScriptRoot\src\PhotoSafety.java" "$PSScriptRoot\src\Profile.java" "$PSScriptRoot\src\DexLocator.java" "$PSScriptRoot\src\LutMath.java" "$PSScriptRoot\src\JpegSplice.java" "$PSScriptRoot\src\VideoLut.java" "$PSScriptRoot\tests\Verify.java"
 if($LASTEXITCODE){throw 'javac'}
 $verifyArgs=@("$ApkDir\com.android.camera.apk","$ApkDir\com.vivo.gallery.apk",$apk)
 if($Cam55Apk -and (Test-Path $Cam55Apk)){$verifyArgs+=$Cam55Apk}
 if($verifyArgs.Count -eq 4 -and $ProCamApk -and (Test-Path $ProCamApk) -and $ProGalApk -and (Test-Path $ProGalApk)){$verifyArgs+=$ProCamApk;$verifyArgs+=$ProGalApk}
+if($verifyArgs.Count -eq 6 -and $StdCamApk -and (Test-Path $StdCamApk) -and $StdGalApk -and (Test-Path $StdGalApk)){$verifyArgs+=$StdCamApk;$verifyArgs+=$StdGalApk}
 & "$java\java.exe" -cp $tmp cn.pd2547.x500.Verify @verifyArgs
 if($LASTEXITCODE){throw 'profile'}
 & "$java\java.exe" -jar "$bt\lib\apksigner.jar" verify --verbose $apk

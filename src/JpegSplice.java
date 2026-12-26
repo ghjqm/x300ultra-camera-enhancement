@@ -92,12 +92,12 @@ final class JpegSplice {
   for (Seg s : meta) {
    int segOutPos = wp;
    System.arraycopy(orig, s.start, out, segOutPos, s.len);
-   if (trailingLen > 0 && s.marker == 0xE2 && s.len >= 16
+   if (s.marker == 0xE2 && s.len >= 8
      && out[segOutPos + 4] == 'M'
      && out[segOutPos + 5] == 'P'
      && out[segOutPos + 6] == 'F'
      && out[segOutPos + 7] == 0) {
-    patchMpfInPlace(out, segOutPos, s.len, s.start, origPrimaryEnd, newPrimaryLen, delta);
+    if (!patchMpfInPlace(orig, out, segOutPos, s.len, s.start, origPrimaryEnd, newPrimaryLen, delta)) return null;
    }
    wp += s.len;
   }
@@ -168,12 +168,12 @@ final class JpegSplice {
   return null;
  }
 
- private static void patchMpfInPlace(
+ private static boolean patchMpfInPlace(byte[] orig,
    byte[] out, int segOutPos, int segTotalLen, int origSegStart,
    int origPrimaryEnd, int newPrimaryLen, int delta) {
   int tiffBase = segOutPos + 8;
   int segEnd = segOutPos + segTotalLen;
-  if (tiffBase + 8 > segEnd) return;
+  if (tiffBase + 8 > segEnd) return false;
   boolean le;
   if (out[tiffBase] == 'I' && out[tiffBase + 1] == 'I'
     && (out[tiffBase + 2] & 0xFF) == 0x2A && out[tiffBase + 3] == 0) {
@@ -182,44 +182,46 @@ final class JpegSplice {
     && out[tiffBase + 2] == 0 && (out[tiffBase + 3] & 0xFF) == 0x2A) {
    le = false;
   } else {
-   return;
+   return false;
   }
   long ifd0Rel = readU32(out, tiffBase + 4, le);
   long ifd0L = tiffBase + ifd0Rel;
-  if (ifd0L < tiffBase || ifd0L + 2L > segEnd) return;
+  if (ifd0L < tiffBase || ifd0L + 2L > segEnd) return false;
   int ifd0 = (int) ifd0L;
   int entryCount = readU16(out, ifd0, le);
-  if (ifd0 + 2L + entryCount * 12L > segEnd) return;
+  if (ifd0 + 2L + entryCount * 12L > segEnd) return false;
   for (int i = 0; i < entryCount; i++) {
    int entry = ifd0 + 2 + i * 12;
    int tag = readU16(out, entry, le);
    if (tag != 0xB002) continue;
    long count = readU32(out, entry + 4, le);
    long valRel = readU32(out, entry + 8, le);
-   if (count < 16L || (count % 16L) != 0L) return;
+   if (count < 16L || (count % 16L) != 0L) return false;
    long mpEntriesL = tiffBase + valRel;
-   if (mpEntriesL < tiffBase || mpEntriesL + count > segEnd) return;
+   if (mpEntriesL < tiffBase || mpEntriesL + count > segEnd) return false;
    int mpEntries = (int) mpEntriesL;
    int nImg = (int) (count / 16L);
    for (int idx = 0; idx < nImg; idx++) {
     int eOff = mpEntries + idx * 16;
     long dataOff = readU32(out, eOff + 8, le);
     if (idx == 0) {
-     if (dataOff == 0L) {
-      writeU32(out, eOff + 4, newPrimaryLen, le);
-     }
-    } else if (dataOff != 0L) {
-     long origAbs = (origSegStart + 8L) + dataOff;
-     if (origAbs >= origPrimaryEnd) {
-      long newOff = dataOff + delta;
-      if (newOff >= 0L && newOff <= 0xFFFFFFFFL) {
-       writeU32(out, eOff + 8, (int) newOff, le);
-      }
-     }
+     if (dataOff != 0L) return false;
+     writeU32(out, eOff + 4, newPrimaryLen, le);
+     continue;
     }
+    // MP offsets are relative to the TIFF header, which may move during splice.
+    long oldStart = origSegStart + 8L + dataOff;
+    long size = readU32(out, eOff + 4, le);
+    long newStart = oldStart + delta;
+    if (size < 4 || oldStart < origPrimaryEnd || oldStart + size > orig.length
+        || newStart < newPrimaryLen || newStart + size > out.length) return false;
+    int at = (int) oldStart;
+    if (orig[at] != (byte)0xff || orig[at+1] != (byte)0xd8) return false;
+    writeU32(out, eOff + 8, (int)(newStart - tiffBase), le);
    }
-   return;
+   return true;
   }
+  return false;
  }
 
  private static int readU16BE(byte[] b, int off) {

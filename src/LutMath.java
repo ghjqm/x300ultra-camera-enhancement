@@ -25,20 +25,22 @@ final class LutMath {
  }
 
  static String assetForFilter(int filterType, int camVer) {
+  boolean nativeOta = camVer == 55 || camVer >= 65;
   switch (filterType) {
    case 200: return "newfilter/filter_vibrant.png";
    case 201: return "newfilter/filter_muted.png";
    case 202: return "newfilter/filter_modern.png";
    case 235: return "newfilter/new_filter_sunny_day.png";
-   case 5207: return camVer == 55 ? null : "newfilter/new_filter_warm_light.png";
-   case 5219: return camVer == 55 ? null : "newfilter/new_filter_cold_shadow.png";
-   case 2235: return camVer == 55 ? null : "newfilter/filter_human_gelatin_silver.png";
+   case 5207: return nativeOta ? null : "newfilter/new_filter_warm_light.png";
+   case 5219: return nativeOta ? null : "newfilter/new_filter_cold_shadow.png";
+   case 2235: return nativeOta ? null : "newfilter/filter_human_gelatin_silver.png";
    default: return null;
   }
  }
 
- static boolean shouldSuppressHalFilter(int filterType) {
-  return filterType == 201;
+ static boolean needsPhotoOverlay(int filterType, int camVer) {
+  // 201 is delivered to the native pipeline. Never layer a second LUT over it.
+  return filterType != 201 && assetForFilter(filterType,camVer) != null;
  }
 
  static void applyPixels(int[] pixels, int offset, int count, int[] lut, float intensity) {
