@@ -8,6 +8,95 @@ final class Profile {
  static final long[] C55={51090630L,4276343913L,1017728974L,3453992163L,2461651546L,59850654L,74246937L,2301112495L};
  static final long[] C62={0x324f5542L,0x36e86ac1L,0x3ea3f5b5L,0x352bf7c9L,0x5ad85abaL,0xdc254e7eL,0xd387308aL,0x7ace2f48L};
  static final long[] G={2182124895L,1419370822L,2073761775L,3700808814L,4228217956L,3476032701L,1487641759L,3750819625L,3081874910L,2901573102L,3105212523L,3149872333L};
+ static final long MIN_CAM_U=160302051L, MIN_CAM_U55=160302055L, MIN_CAM_P=160302062L, MIN_GAL=110008006L;
+ static final int MATCH_NONE=0, MATCH_COMPAT=1, MATCH_EXACT=2;
+ static final class ApkMeta{
+  final String pkg;final long versionCode;
+  ApkMeta(String p,long v){pkg=p;versionCode=v;}
+ }
+ private static int u16(byte[] d,int off){return (d[off]&0xff)|((d[off+1]&0xff)<<8);}
+ private static int u32(byte[] d,int off){return (d[off]&0xff)|((d[off+1]&0xff)<<8)|((d[off+2]&0xff)<<16)|((d[off+3]&0xff)<<24);}
+ static ApkMeta readApkMeta(String path){
+  if(path==null)return null;
+  try(ZipFile z=new ZipFile(path)){
+   ZipEntry e=z.getEntry("AndroidManifest.xml");
+   if(e==null)return null;
+   byte[] d;
+   try(java.io.InputStream in=z.getInputStream(e)){
+    java.io.ByteArrayOutputStream baos=new java.io.ByteArrayOutputStream();
+    byte[] buf=new byte[4096];int r;
+    while((r=in.read(buf))>0)baos.write(buf,0,r);
+    d=baos.toByteArray();
+   }
+   int pos=8;
+   String[] strings=null;
+   int vcIdx=-1,vcmIdx=-1,pkgNameIdx=-1;
+   int vc=-1,vcm=0;String pkg=null;
+   while(pos+8<=d.length){
+    int ctype=u16(d,pos),hsz=u16(d,pos+2),csz=u32(d,pos+4);
+    if(csz<8||pos+csz>d.length)break;
+    if(ctype==0x0001&&hsz>=28&&pos+28<=d.length){
+     int scnt=u32(d,pos+8),flags=u32(d,pos+16),strStart=u32(d,pos+20);
+     boolean utf8=(flags&0x100)!=0;
+     strings=new String[scnt];
+     for(int i=0;i<scnt;i++){
+      int offPos=pos+hsz+i*4;
+      if(offPos+4>pos+csz)break;
+      int soff=pos+strStart+u32(d,offPos);
+      if(soff<0||soff>=pos+csz)continue;
+      if(utf8){
+       soff+=(d[soff]&0x80)!=0?2:1;
+       if(soff>=pos+csz)continue;
+       int blen;
+       if((d[soff]&0x80)!=0){
+        if(soff+1>=pos+csz)continue;
+        blen=((d[soff]&0x7f)<<8)|(d[soff+1]&0xff);soff+=2;
+       }else{blen=d[soff]&0xff;soff+=1;}
+       if(soff+blen<=pos+csz)strings[i]=new String(d,soff,blen,java.nio.charset.StandardCharsets.UTF_8);
+      }else{
+       if(soff+2>pos+csz)continue;
+       int clen=u16(d,soff);soff+=2;
+       if((clen&0x8000)!=0){
+        if(soff+2>pos+csz)continue;
+        clen=((clen&0x7fff)<<16)|u16(d,soff);soff+=2;
+       }
+       int blen=clen*2;
+       if(soff+blen<=pos+csz)strings[i]=new String(d,soff,blen,java.nio.charset.StandardCharsets.UTF_16LE);
+      }
+      if("package".equals(strings[i]))pkgNameIdx=i;
+     }
+    }else if(ctype==0x0180){
+     int cnt=(csz-hsz)/4;
+     for(int i=0;i<cnt;i++){
+      int rid=u32(d,pos+hsz+i*4);
+      if(rid==0x0101021b)vcIdx=i;
+      else if(rid==0x01010576)vcmIdx=i;
+     }
+    }else if(ctype==0x0102&&pos+hsz+14<=pos+csz){
+     int attrStart=u16(d,pos+hsz+8),attrSize=u16(d,pos+hsz+10),attrCnt=u16(d,pos+hsz+12);
+     int base=pos+hsz+attrStart;
+     for(int i=0;i<attrCnt;i++){
+      int off=base+i*attrSize;
+      if(off+20>pos+csz)break;
+      int ns=u32(d,off),name=u32(d,off+4),raw=u32(d,off+8),data=u32(d,off+16);
+      if(name==vcIdx)vc=data;
+      else if(name==vcmIdx)vcm=data;
+      else if(ns==-1&&name==pkgNameIdx&&strings!=null&&raw>=0&&raw<strings.length)pkg=strings[raw];
+     }
+     break;
+    }
+    pos+=csz;
+   }
+   if(vc<0||pkg==null)return null;
+   return new ApkMeta(pkg,(((long)vcm)<<32)|(vc&0xffffffffL));
+  }catch(Exception e){return null;}
+ }
+ static long minVersionCode(String device,String pkg){
+  if(DEV_U.equals(device)&&CAM.equals(pkg))return MIN_CAM_U;
+  if(DEV_P.equals(device)&&CAM.equals(pkg))return MIN_CAM_P;
+  if((DEV_U.equals(device)||DEV_P.equals(device))&&GAL.equals(pkg))return MIN_GAL;
+  return -1L;
+ }
  private static boolean matchesCrcs(String path,long[] wanted){
   try(ZipFile z=new ZipFile(path)){
    int count=0;
@@ -44,7 +133,23 @@ final class Profile {
   if(matchesCrcs(path,C62))return 62;
   return 0;
  }
- static boolean matches(String device,String pkg,String path) {
+ static int cameraVersion(String device,String path){
+  if(DEV_U.equals(device)){
+   if(matchesCrcs(path,C))return 51;
+   if(matchesCrcs(path,C55))return 55;
+   ApkMeta meta=readApkMeta(path);
+   if(meta==null||!CAM.equals(meta.pkg))return 0;
+   return meta.versionCode>=MIN_CAM_U55?55:(meta.versionCode>=MIN_CAM_U?51:0);
+  }
+  if(DEV_P.equals(device)){
+   if(matchesCrcs(path,C62))return 62;
+   ApkMeta meta=readApkMeta(path);
+   if(meta==null||!CAM.equals(meta.pkg))return 0;
+   return meta.versionCode>=MIN_CAM_P?62:0;
+  }
+  return 0;
+ }
+ static boolean matchesExact(String device,String pkg,String path){
   if(DEV_U.equals(device)){
    if(CAM.equals(pkg)){int v=cameraVersion(path);return v==51||v==55;}
    if(GAL.equals(pkg))return matchesCrcs(path,G);
@@ -56,6 +161,18 @@ final class Profile {
    return false;
   }
   return false;
+ }
+ static int matchLevel(String device,String pkg,String path){
+  if(!isSupportedDevice(device)||path==null)return MATCH_NONE;
+  if(matchesExact(device,pkg,path))return MATCH_EXACT;
+  long minVc=minVersionCode(device,pkg);
+  if(minVc<0)return MATCH_NONE;
+  ApkMeta meta=readApkMeta(path);
+  if(meta==null||!pkg.equals(meta.pkg)||meta.versionCode<minVc)return MATCH_NONE;
+  return MATCH_COMPAT;
+ }
+ static boolean matches(String device,String pkg,String path){
+  return matchLevel(device,pkg,path)!=MATCH_NONE;
  }
  static int bits(String s){return s!=null&&s.matches("[01]{5,6}")?Integer.parseInt(s,2):0;}
  static final String SILVER="humanity_gelatin_silver";

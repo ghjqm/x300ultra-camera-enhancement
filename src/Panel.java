@@ -33,10 +33,11 @@ public final class Panel extends Activity {
   return d;
  }
 
- private boolean check(String pkg) {
-  try { return matches(effectiveDevice(Build.DEVICE, draftDev), pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
-  catch (Exception e) { return false; }
+ private int checkLevel(String pkg) {
+  try { return matchLevel(effectiveDevice(Build.DEVICE, draftDev), pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
+  catch (Exception e) { return MATCH_NONE; }
  }
+ private boolean check(String pkg) { return checkLevel(pkg) != MATCH_NONE; }
 
 
  private static final String REPO_URL="https://github.com/ghjqm/x300ultra-camera-enhancement";
@@ -163,10 +164,10 @@ public final class Panel extends Activity {
   LinearLayout c=card(body,CARD);
   line(c,"适配基线",19,WHITE,true,0);
   line(c,"vivo X300 Ultra   ·   PD2547",14,WHITE,true,12);
-  line(c,"相机  16.3.2.55  /  16.3.2.51",13,DIM,false,4);
+  line(c,"相机  ≥ 16.3.2.51（已验 .51 / .55，更高版本自动兼容）",13,DIM,false,4);
   line(c,"vivo X300 Pro   ·   PD2502",14,WHITE,true,10);
-  line(c,"相机  16.3.2.62",13,DIM,false,4);
-  line(c,"原厂相册  11.0.8.6（双机型通用）",13,DIM,false,8);
+  line(c,"相机  ≥ 16.3.2.62（兼容 16.3.2.65+）",13,DIM,false,4);
+  line(c,"原厂相册  ≥ 11.0.8.6（双机型通用）",13,DIM,false,8);
   View rule=new View(this);rule.setBackgroundColor(0xff494949);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(16);c.addView(rule,lp);
   line(c,"当前设备",16,WHITE,true,15);
   line(c,Build.MODEL+"   ·   "+Build.DEVICE+"   ·   Android "+Build.VERSION.RELEASE+"\n"+Build.DISPLAY,13,DIM,false,7);
@@ -241,7 +242,7 @@ public final class Panel extends Activity {
   c=card(body,CARD);
   line(c,"可能失效或回落的情况",19,WHITE,true,0);
   note(c,"01   高效图像（HEIF）与 RAW","柔灰、浓彩、当代电影、晴天（及 X300 Pro 的暖光、冷影、人文银盐）走应用层成片套色，目前仅支持 JPEG。如开启「高效图像」或拍摄 RAW，成片会跳过套色并回落原片，请关闭高效图像改用 JPEG。");
-  note(c,"02   系统 OTA 或更新相机/相册","模块严格校验原厂相机与相册的 DEX 校验和。系统升级或单独更新应用后，总览页会提示「版本不匹配」并自动锁定对应开关，需等待适配新版本。");
+  note(c,"02   系统 OTA 或更新相机/相册","高于基线版本的相机和相册会自动进入「兼容放行」模式，启动时动态定位内部类，无需等待适配；低于基线的旧版本仍会锁定。如大版本更新导致个别功能失效，请开诊断日志并反馈。");
   note(c,"03   保存后未重开或未勾作用域","修改开关或切换机型并保存后，必须在系统应用信息中「强行停止」对应应用再重开；同时需确保 LSPosed 已启用模块并勾选相机和相册。");
   note(c,"04   临时 Root 重启后失效","使用临时 Root 运行 LSPosed 时，手机重启会清除临时环境导致模块暂停工作；重新激活后强行停止并重开相机或相册即可恢复。");
   note(c,"05   特殊拍摄模式与慢拍限制","前置镜头、夜景/专业及超高像素模式不走后置基础风格列表；动态照片（实况）或耗时超过 30 秒的多帧慢拍也可能因底层打包链路导致成片套色漏掉。");
@@ -319,13 +320,14 @@ public final class Panel extends Activity {
   }catch(RuntimeException e){message="保存失败，请检查 LSPosed 连接。";}
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();render();
  }
- private String report(String pkg,boolean ok,boolean scope){
-  return (pkg.equals(CAM)?"相机  ":"相册  ")+version(pkg)+"   ·   "+(!ok?"版本不匹配":store==null?"版本匹配":scope?"已匹配":"未勾选作用域");
+ private String report(String pkg,int level,boolean scope){
+  String state=level==MATCH_NONE?"低于基线或不支持":level==MATCH_EXACT?(store==null?"已验证":scope?"已匹配":"未勾选作用域"):(store==null?"兼容放行":scope?"兼容放行（高于基线）":"未勾选作用域");
+  return (pkg.equals(CAM)?"相机  ":"相册  ")+version(pkg)+"   ·   "+state;
  }
  private void recomputeMatch(){
-  boolean g=check(GAL),c=check(CAM);
+  int g=checkLevel(GAL),c=checkLevel(CAM);
   if(store!=null){
-   allowed=(g&&galScope?3:0)|(c&&camScope?44:0);
+   allowed=(g!=MATCH_NONE&&galScope?3:0)|(c!=MATCH_NONE&&camScope?44:0);
    if(allowed!=0)allowed|=16;
   }else{
    allowed=0;

@@ -17,12 +17,16 @@ public class Verify {
   for(int i=0;i<2;i++){
    String pkg=i==0?CAM:GAL;
    test(matches(dev,pkg,args[i]),"stock "+pkg);
+   test(matchLevel(dev,pkg,args[i])==MATCH_EXACT,"stock exact "+pkg);
    test(!matches("PD2509",pkg,args[i]),"wrong device");
    test(!matches(dev,pkg,args[1-i]),"wrong package");
    long[] a=i==0?C:G;
    for(int d=0;d<a.length;d++){
     a[d]^=1;
-    try{test(!matches(dev,pkg,args[i]),"wrong crc "+d);}finally{a[d]^=1;}
+    try{
+     test(!matchesExact(dev,pkg,args[i]),"wrong crc exact "+d);
+     test(matchLevel(dev,pkg,args[i])==MATCH_COMPAT,"wrong crc compat "+d);
+    }finally{a[d]^=1;}
    }
   }
   test(!matches(dev,CAM,"no-apk"),"missing");
@@ -172,12 +176,16 @@ public class Verify {
 
   if(args.length>=4){
    test(matches(dev,CAM,args[3]),"cam55 matches");
+   test(matchLevel(dev,CAM,args[3])==MATCH_EXACT,"cam55 exact");
    test(cameraVersion(args[3])==55,"cam55 version");
    test(!matches("PD2509",CAM,args[3]),"cam55 wrong device");
    test(!matches(dev,GAL,args[3]),"cam55 wrong package");
    for(int d=0;d<C55.length;d++){
     C55[d]^=1;
-    try{test(!matches(dev,CAM,args[3]),"cam55 wrong crc "+d);}finally{C55[d]^=1;}
+    try{
+     test(!matchesExact(dev,CAM,args[3]),"cam55 wrong crc exact "+d);
+     test(matchLevel(dev,CAM,args[3])==MATCH_COMPAT,"cam55 wrong crc compat "+d);
+    }finally{C55[d]^=1;}
    }
    try(ZipFile z55=new ZipFile(args[3])){
     for(int id:new int[]{200,201,202,235}){
@@ -193,17 +201,24 @@ public class Verify {
   }
   if(args.length>=6){
    test(matches("PD2502",CAM,args[4]),"cam62 matches");
+   test(matchLevel("PD2502",CAM,args[4])==MATCH_EXACT,"cam62 exact");
    test(cameraVersion(args[4])==62,"cam62 version");
-   test(!matches("PD2547",CAM,args[4]),"cam62 rejects PD2547");
-   test(!matches("PD2502",CAM,args[0]),"PD2502 rejects cam51");
-   test(!matches("PD2502",CAM,args[3]),"PD2502 rejects cam55");
+   test(!matchesExact("PD2547",CAM,args[4]),"cam62 not exact for PD2547");
+   test(matchLevel("PD2547",CAM,args[4])==MATCH_COMPAT,"cam62 compat for PD2547");
+   test(cameraVersion("PD2547",args[4])==55,"cam62 PD2547 version fallback");
+   test(!matches("PD2502",CAM,args[0])&&matchLevel("PD2502",CAM,args[0])==MATCH_NONE,"PD2502 rejects cam51 below baseline");
+   test(!matches("PD2502",CAM,args[3])&&matchLevel("PD2502",CAM,args[3])==MATCH_NONE,"PD2502 rejects cam55 below baseline");
    test(!matches("PD2509",CAM,args[4]),"cam62 rejects PD2509");
    test(!matches("PD2502",GAL,args[4]),"cam62 wrong package");
-   test(matches("PD2502",GAL,args[5]),"pro gal matches");
+   test(matches("PD2502",GAL,args[5])&&matchLevel("PD2502",GAL,args[5])==MATCH_EXACT,"pro gal matches");
    for(int d=0;d<C62.length;d++){
     C62[d]^=1;
-    try{test(!matches("PD2502",CAM,args[4]),"cam62 wrong crc "+d);}finally{C62[d]^=1;}
+    try{
+     test(!matchesExact("PD2502",CAM,args[4]),"cam62 wrong crc exact "+d);
+     test(matchLevel("PD2502",CAM,args[4])==MATCH_COMPAT,"cam62 wrong crc compat "+d);
+    }finally{C62[d]^=1;}
    }
+   verifyCompatAndDex(args[0],args[1],args[3],args[4],args[5]);
    for(int id:new int[]{200,201,202,235,5207,5219,2235})test(LutMath.assetForFilter(id,62)!=null,"cam62 lut "+id);
    for(int skip:new int[]{159,0,-1})test(LutMath.assetForFilter(skip,62)==null,"cam62 native/null "+skip);
    try(ZipFile pz=new ZipFile(args[4])){
@@ -232,6 +247,92 @@ public class Verify {
   System.out.println("PASS "+n+" checks");
  }
 
+ static void verifyCompatAndDex(String cam51,String gal,String cam55,String cam62,String proGal)throws Exception{
+  ApkMeta m51=readApkMeta(cam51),m55=readApkMeta(cam55),m62=readApkMeta(cam62),mg=readApkMeta(gal),mpg=readApkMeta(proGal);
+  test(m51!=null&&CAM.equals(m51.pkg)&&m51.versionCode==160302051L,"meta u51");
+  test(m55!=null&&CAM.equals(m55.pkg)&&m55.versionCode==160302055L,"meta u55");
+  test(m62!=null&&CAM.equals(m62.pkg)&&m62.versionCode==160302062L,"meta p62");
+  test(mg!=null&&GAL.equals(mg.pkg)&&mg.versionCode==110008006L,"meta gal");
+  test(mpg!=null&&GAL.equals(mpg.pkg)&&mpg.versionCode==110008006L,"meta pro gal");
+
+  Path tmpDir=Files.createTempDirectory("x500-compat-");
+  try{
+   Path p65=writePatchedManifestApk(tmpDir.resolve("p65.apk"),cam62,160302062,160302065);
+   test(matchLevel("PD2502",CAM,p65.toString())==MATCH_COMPAT,"p65 compat");
+   test(matches("PD2502",CAM,p65.toString()),"p65 matches");
+   test(!matchesExact("PD2502",CAM,p65.toString()),"p65 not exact");
+   test(cameraVersion("PD2502",p65.toString())==62,"p65 camVer 62");
+   test(matchLevel("PD2502",GAL,p65.toString())==MATCH_NONE,"p65 wrong pkg");
+   test(matchLevel("PD2509",CAM,p65.toString())==MATCH_NONE,"p65 wrong dev");
+
+   Path p61=writePatchedManifestApk(tmpDir.resolve("p61.apk"),cam62,160302062,160302061);
+   test(matchLevel("PD2502",CAM,p61.toString())==MATCH_NONE,"p61 locked");
+   test(!matches("PD2502",CAM,p61.toString()),"p61 matches false");
+
+   Path u50=writePatchedManifestApk(tmpDir.resolve("u50.apk"),cam51,160302051,160302050);
+   test(matchLevel("PD2547",CAM,u50.toString())==MATCH_NONE,"u50 locked");
+
+   Path u56=writePatchedManifestApk(tmpDir.resolve("u56.apk"),cam55,160302055,160302056);
+   test(matchLevel("PD2547",CAM,u56.toString())==MATCH_COMPAT,"u56 compat");
+   test(cameraVersion("PD2547",u56.toString())==55,"u56 camVer 55");
+
+   Path gNew=writePatchedManifestApk(tmpDir.resolve("gnew.apk"),gal,110008006,110008009);
+   test(matchLevel("PD2547",GAL,gNew.toString())==MATCH_COMPAT,"gnew compat U");
+   test(matchLevel("PD2502",GAL,gNew.toString())==MATCH_COMPAT,"gnew compat P");
+   Path gOld=writePatchedManifestApk(tmpDir.resolve("gold.apk"),gal,110008006,110008005);
+   test(matchLevel("PD2547",GAL,gOld.toString())==MATCH_NONE,"gold locked U");
+   test(matchLevel("PD2502",GAL,gOld.toString())==MATCH_NONE,"gold locked P");
+  }finally{
+   try(java.util.stream.Stream<Path> s=Files.walk(tmpDir)){
+    s.sorted(Comparator.reverseOrder()).forEach(p->{try{Files.deleteIfExists(p);}catch(IOException ignored){}});
+   }
+  }
+
+  verifyDexMap("u51",cam51,false);
+  verifyDexMap("u55",cam55,false);
+  verifyDexMap("p62",cam62,true);
+ }
+ static Path writePatchedManifestApk(Path out,String srcApk,int oldVc,int newVc)throws Exception{
+  byte[] manifest;
+  try(ZipFile z=new ZipFile(srcApk);InputStream in=z.getInputStream(z.getEntry("AndroidManifest.xml"))){
+   ByteArrayOutputStream baos=new ByteArrayOutputStream();
+   byte[] buf=new byte[4096];int r;
+   while((r=in.read(buf))>0)baos.write(buf,0,r);
+   manifest=baos.toByteArray();
+  }
+  byte[] ob=new byte[4],nb=new byte[4];
+  putU32(ob,0,oldVc,true);putU32(nb,0,newVc,true);
+  int hits=0;
+  for(int i=0;i<=manifest.length-4;i++){
+   if(manifest[i]==ob[0]&&manifest[i+1]==ob[1]&&manifest[i+2]==ob[2]&&manifest[i+3]==ob[3]){
+    System.arraycopy(nb,0,manifest,i,4);hits++;
+   }
+  }
+  test(hits>=1,"patched vc "+oldVc+"->"+newVc);
+  try(ZipOutputStream zos=new ZipOutputStream(Files.newOutputStream(out))){
+   zos.putNextEntry(new ZipEntry("AndroidManifest.xml"));
+   zos.write(manifest);
+   zos.closeEntry();
+  }
+  return out;
+ }
+ static void verifyDexMap(String label,String apk,boolean isPro)throws Exception{
+  Map<String,String> m=DexLocator.locate(apk,DexLocator.CAMERA_SOURCES);
+  test(m.size()==DexLocator.CAMERA_SOURCES.length,label+" dex locate count="+m.size());
+  test((isPro?"cm.h":"wm.h").equals(m.get("FilterParameter.java")),label+" FilterParameter");
+  test((isPro?"dm.b":"xm.b").equals(m.get("VivoCaptureRequestKey.java")),label+" VivoCaptureRequestKey");
+  test((isPro?"t9.i":"ba.i").equals(m.get("BaseProcessRequestCallback.java")),label+" BaseProcessRequestCallback");
+  test((isPro?"ie.f":"qe.f").equals(m.get("GalleryConnectWrapper.java")),label+" GalleryConnectWrapper");
+  test((isPro?"x9.w":"fa.w").equals(m.get("VideoBaseContext.java")),label+" VideoBaseContext");
+  test((isPro?"xa.l":"fb.l").equals(m.get("NormalVideoContext.java")),label+" NormalVideoContext");
+  test((isPro?"i9.d":"q9.d").equals(m.get("AdvancedModuleUtil.java")),label+" AdvancedModuleUtil");
+  test((isPro?"b8.b":"j8.b").equals(m.get("NightStyleFilterTypeInfoBuilder.java")),label+" NightStyleFilterTypeInfoBuilder");
+  test((isPro?"d8.b":"l8.b").equals(m.get("PortraitStyleFilterTypeInfoBuilder.java")),label+" PortraitStyleFilterTypeInfoBuilder");
+  test((CAM+".storage_ext.photo.request.d").equals(m.get("PhotoSavingRequest.java")),label+" PhotoSavingRequest");
+  test((CAM+".storage_ext.photo.request.g").equals(m.get("ThumbnailSavingRequest.java")),label+" ThumbnailSavingRequest");
+  test((CAM+".storage_ext.photo.request.h").equals(m.get("UFSThumbnailSavingRequest.java")),label+" UFSThumbnailSavingRequest");
+  test((CAM+".module.photobase.x0").equals(m.get("PhotoBaseContext.java")),label+" PhotoBaseContext");
+ }
  static void verifyStyleAssets(String label,String camApk)throws Exception{
   String[] paths={
    "newfilter/new_filter_classicmovie.png",
