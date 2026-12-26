@@ -112,6 +112,24 @@ public class Verify {
   for(String id:BASIC)test(isTrackedStyle(id),"tracked "+id);
   test(isTrackedStyle(SILVER)&&!isTrackedStyle("other")&&!isTrackedStyle(null),"tracked silver");
   test(cameraVersion(args[0])==51,"cam51 version");
+  test(DEV_AUTO.equals(normalizeDevicePref(null))&&DEV_AUTO.equals(normalizeDevicePref(""))&&DEV_AUTO.equals(normalizeDevicePref("PD2509")),"norm dev invalid");
+  test(DEV_U.equals(normalizeDevicePref("PD2547"))&&DEV_P.equals(normalizeDevicePref("PD2502")),"norm dev valid");
+  test("PD2547".equals(effectiveDevice("PD2547","auto"))&&"PD2502".equals(effectiveDevice("PD2547","PD2502"))&&"PD2547".equals(effectiveDevice("PD2509","PD2547")),"effective device");
+  test(isSupportedDevice("PD2547")&&isSupportedDevice("PD2502")&&!isSupportedDevice("PD2509")&&!isSupportedDevice(null),"supported device");
+  test(deviceLabel("PD2547").contains("Ultra")&&deviceLabel("PD2502").contains("Pro")&&"PD2509".equals(deviceLabel("PD2509")),"device label");
+
+  java.util.List<String> proPhoto=java.util.Arrays.asList("marca","yogurt","stylecolor_humanities_black_and_white","stylecolor_film","stylecolor_vivid","humanities_fuji_nc","positive","clear_blue","ricoh_gr","ricoh_positive","cold_white","divider","grapefruit","nightwind");
+  java.util.List<?> proPhotoOut=inject("photo",proPhoto);
+  test(proPhotoOut.size()==21&&proPhotoOut.indexOf("divider")==18,"pro photo size/divider");
+  for(String id:BASIC)test(proPhotoOut.indexOf(id)>=11&&proPhotoOut.indexOf(id)<18&&proPhotoOut.indexOf(id)==proPhotoOut.lastIndexOf(id),"pro photo "+id);
+  test(inject("photo",proPhotoOut)==proPhotoOut,"pro photo idempotent");
+
+  java.util.List<String> proHum=java.util.Arrays.asList("humanity_portrait","humanity_life","stylecolor_humanities_black_and_white","stylecolor_film","stylecolor_vivid","stylecolor_nature","humanities_fuji_nc","positive","clear_blue","ricoh_gr","ricoh_positive","cold_white","divider","humanity_street");
+  java.util.List<?> proHumOut=inject("humanities",proHum);
+  test(proHumOut.size()==22&&proHumOut.indexOf("divider")==20,"pro hum size/divider");
+  for(String id:HUMANITIES_BASIC)test(proHumOut.indexOf(id)>=12&&proHumOut.indexOf(id)<20&&proHumOut.indexOf(id)==proHumOut.lastIndexOf(id),"pro hum "+id);
+  test(inject("humanities",proHumOut)==proHumOut,"pro hum idempotent");
+
   if(args.length>=4){
    test(matches(dev,CAM,args[3]),"cam55 matches");
    test(cameraVersion(args[3])==55,"cam55 version");
@@ -121,6 +139,50 @@ public class Verify {
     C55[d]^=1;
     try{test(!matches(dev,CAM,args[3]),"cam55 wrong crc "+d);}finally{C55[d]^=1;}
    }
+   try(ZipFile z55=new ZipFile(args[3])){
+    for(int id:new int[]{200,201,202,235}){
+     ZipEntry e=z55.getEntry("assets/"+LutMath.assetForFilter(id,55));
+     test(e!=null,"cam55 apk lut exists "+id);
+     try(InputStream in=z55.getInputStream(e)){
+      BufferedImage img=ImageIO.read(in);
+      test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"cam55 apk lut dims "+id);
+     }
+    }
+   }
+  }
+  if(args.length>=6){
+   test(matches("PD2502",CAM,args[4]),"cam62 matches");
+   test(cameraVersion(args[4])==62,"cam62 version");
+   test(!matches("PD2547",CAM,args[4]),"cam62 rejects PD2547");
+   test(!matches("PD2502",CAM,args[0]),"PD2502 rejects cam51");
+   test(!matches("PD2502",CAM,args[3]),"PD2502 rejects cam55");
+   test(!matches("PD2509",CAM,args[4]),"cam62 rejects PD2509");
+   test(!matches("PD2502",GAL,args[4]),"cam62 wrong package");
+   test(matches("PD2502",GAL,args[5]),"pro gal matches");
+   for(int d=0;d<C62.length;d++){
+    C62[d]^=1;
+    try{test(!matches("PD2502",CAM,args[4]),"cam62 wrong crc "+d);}finally{C62[d]^=1;}
+   }
+   for(int id:new int[]{200,201,202,235,5207,5219,2235})test(LutMath.assetForFilter(id,62)!=null,"cam62 lut "+id);
+   for(int skip:new int[]{159,0,-1})test(LutMath.assetForFilter(skip,62)==null,"cam62 native/null "+skip);
+   try(ZipFile pz=new ZipFile(args[4])){
+    for(int id:new int[]{200,201,202,235,5207,5219,2235}){
+     ZipEntry e=pz.getEntry("assets/"+LutMath.assetForFilter(id,62));
+     test(e!=null,"pro apk lut exists "+id);
+     try(InputStream in=pz.getInputStream(e)){
+      BufferedImage img=ImageIO.read(in);
+      test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"pro apk lut dims "+id);
+     }
+    }
+    for(String vid:new String[]{"5207","5219"}){
+     ZipEntry e=pz.getEntry("assets/"+VideoLut.basePngAsset(vid));
+     test(e!=null,"pro cam base png "+vid);
+     try(InputStream in=pz.getInputStream(e)){
+      BufferedImage img=ImageIO.read(in);
+      test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"pro cam base dims "+vid);
+     }
+    }
+   }
   }
   verifyLutMath(args[0]);
   verifyJpegSplice();
@@ -129,7 +191,7 @@ public class Verify {
  }
 
  static void verifyVideoLut(String camApk,String modApk)throws Exception{
-  String[] missing={"film_style_modern","film_style_muted","film_style_afterglow","film_style_sunny_day","film_style_vibrant"};
+  String[] missing={"film_style_modern","film_style_classic","film_style_muted","film_style_afterglow","film_style_sunny_day","film_style_vibrant"};
   for(String id:missing){
    String sdr=VideoLut.filmAsset(id,false);
    String hlg=VideoLut.filmAsset(id,true);
@@ -150,7 +212,6 @@ public class Verify {
     test(okRange,"float range "+id);
    }
   }
-  test(VideoLut.filmAsset("film_style_classic",false)==null&&VideoLut.filmAsset("film_style_classic",true)==null,"classic native");
   test(VideoLut.filmAsset("unknown",false)==null&&VideoLut.filmAsset(null,false)==null,"film null");
   test(VideoLut.FILM_STYLES.size()==6,"6 film styles");
 
@@ -199,14 +260,19 @@ public class Verify {
  }
 
  static void verifyLutMath(String camApk)throws Exception{
+  test("newfilter/filter_vibrant.png".equals(LutMath.assetForFilter(200)),"asset 200");
+  test("newfilter/filter_muted.png".equals(LutMath.assetForFilter(201)),"asset 201");
+  test("newfilter/filter_modern.png".equals(LutMath.assetForFilter(202)),"asset 202");
   test("newfilter/new_filter_sunny_day.png".equals(LutMath.assetForFilter(235)),"asset 235");
   test("newfilter/new_filter_warm_light.png".equals(LutMath.assetForFilter(5207)),"asset 5207");
   test("newfilter/new_filter_cold_shadow.png".equals(LutMath.assetForFilter(5219)),"asset 5219");
   test("newfilter/filter_human_gelatin_silver.png".equals(LutMath.assetForFilter(2235)),"asset 2235");
-  test("newfilter/new_filter_sunny_day.png".equals(LutMath.assetForFilter(235,55)),"ota55 asset 235");
-  for(int skip:new int[]{5207,5219,2235,159,200,201,202,0,-1})test(LutMath.assetForFilter(skip,55)==null,"ota55 native/null "+skip);
-  for(int id:new int[]{235,5207,5219,2235})test(LutMath.assetForFilter(id,51)!=null,"cam51 asset "+id);
-  for(int skip:new int[]{159,200,201,202,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
+  for(int id:new int[]{200,201,202,235})test(LutMath.assetForFilter(id,55)!=null,"ota55 asset "+id);
+  for(int skip:new int[]{5207,5219,2235,159,0,-1})test(LutMath.assetForFilter(skip,55)==null,"ota55 native/null "+skip);
+  for(int id:new int[]{200,201,202,235,5207,5219,2235})test(LutMath.assetForFilter(id,51)!=null,"cam51 asset "+id);
+  for(int skip:new int[]{159,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
+  test(LutMath.shouldSuppressHalFilter(201),"suppress 201");
+  for(int id:new int[]{200,202,235,159,5207,5219,2235,0,-1})test(!LutMath.shouldSuppressHalFilter(id),"no suppress "+id);
 
   int[] idLut=new int[32768];
   int[] tintLut=new int[32768];
@@ -247,7 +313,7 @@ public class Verify {
   test(Math.abs((pHalf[1]&255)-expB)<=2,"tint0.5 B");
   test((pHalf[1]&0xFF000000)==0xFF000000,"tint alpha");
 
-  int[] ids={235,5207,5219,2235};
+  int[] ids={200,201,202,235,5207,5219,2235};
   int[] outs=new int[ids.length];
   try(ZipFile z=new ZipFile(camApk)){
    for(int i=0;i<ids.length;i++){
@@ -266,7 +332,7 @@ public class Verify {
    }
   }
   for(int i=0;i<outs.length;i++)for(int j=i+1;j<outs.length;j++)test(outs[i]!=outs[j],"apk lut distinct "+ids[i]+"/"+ids[j]);
-  int sr=(outs[3]>>>16)&255,sg=(outs[3]>>>8)&255,sb=outs[3]&255;
+  int sr=(outs[6]>>>16)&255,sg=(outs[6]>>>8)&255,sb=outs[6]&255;
   test(Math.abs(sr-sg)<=4&&Math.abs(sg-sb)<=4,"2235 monochrome");
  }
 

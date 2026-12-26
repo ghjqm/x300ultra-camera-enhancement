@@ -28,6 +28,7 @@ final class VideoLut {
   if (id == null) return null;
   switch (id) {
    case "film_style_modern": return dolby ? "assets/videolut/modern_hlg.bin" : "assets/videolut/modern_sdr.bin";
+   case "film_style_classic": return dolby ? "assets/videolut/classic_hlg.bin" : "assets/videolut/classic_sdr.bin";
    case "film_style_muted": return dolby ? "assets/videolut/muted_hlg.bin" : "assets/videolut/muted_sdr.bin";
    case "film_style_afterglow": return dolby ? "assets/videolut/afterglow_hlg.bin" : "assets/videolut/afterglow_sdr.bin";
    case "film_style_sunny_day": return dolby ? "assets/videolut/sunny_hlg.bin" : "assets/videolut/sunny_sdr.bin";

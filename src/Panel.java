@@ -34,7 +34,7 @@ public final class Panel extends Activity {
  }
 
  private boolean check(String pkg) {
-  try { return matches(Build.DEVICE, pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
+  try { return matches(effectiveDevice(Build.DEVICE, draftDev), pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
   catch (Exception e) { return false; }
  }
 
@@ -42,7 +42,7 @@ public final class Panel extends Activity {
  private static final int BG=0xff191919, CARD=0xff2b2b2b, WHITE=0xfffafafa, DIM=0xffb3b3b3, INK=0xff191919, CYAN=0xff22bbed;
  private static final int FEATURES=47, RECOMMENDED=7;
  private final String[] names={"总览","拍照","录像","相册"};
- private final String[] titles={"X300 Ultra 相机增强","拍照与人文风格","录像电影风格","相册与调色"};
+ private final String[] titles={"X300 系列相机增强","拍照与人文风格","录像电影风格","相册与调色"};
  private final int[][] groups={{0,1,2,3,5},{2,3},{5},{0,1}};
  private final Toggle[] switches=new Toggle[6];
  private final TextView[] labels=new TextView[6];
@@ -53,10 +53,12 @@ public final class Panel extends Activity {
  private final TextView[] status=new TextView[4],detail=new TextView[4],saveTitle=new TextView[4],hint=new TextView[4],ratio=new TextView[4];
  private final LinearLayout[] save=new LinearLayout[4],undo=new LinearLayout[4];
  private final View[][] bars=new View[4][];
- private TextView number,mode,connection,camInfo,galInfo;
+ private TextView number,mode,connection,camInfo,galInfo,devModeInfo,btnAutoDevLabel,btnManualDevLabel;
+ private LinearLayout btnAutoDev,btnManualDev;
  private Dial dial;
  private int saved,draft,allowed,page;
- private boolean refreshing,loaded;
+ private String savedDev=DEV_AUTO,draftDev=DEV_AUTO;
+ private boolean refreshing,loaded,camScope,galScope;
  private String message="";
  private String version(String pkg){
   try{return getPackageManager().getPackageInfo(pkg,0).versionName;}catch(Exception e){return "未读取";}
@@ -87,7 +89,7 @@ public final class Panel extends Activity {
  private void heading(LinearLayout body,int i){
   LinearLayout row=box(false),left=box(true),right=box(true);
   pad(row,4,4);add(body,row,0);flex(row,left);add(row,right,0);
-  line(left,i==0?Build.DEVICE+"   ·   相机 "+version(CAM):"X300 Ultra 相机增强   ·   "+names[i],11,DIM,false,0).setLetterSpacing(.045f);
+  line(left,i==0?Build.DEVICE+"   ·   相机 "+version(CAM):"X300 系列相机增强   ·   "+names[i],11,DIM,false,0).setLetterSpacing(.045f);
   TextView title=line(left,titles[i],26,WHITE,true,7);
   title.setMaxLines(1);title.setAutoSizeTextTypeUniformWithConfiguration(14,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
   right.setPadding(dp(5),dp(17),0,0);
@@ -129,7 +131,7 @@ public final class Panel extends Activity {
   saveTitle[i]=line(c,"",23,INK,true,10);hint[i]=line(c,"",14,0xff4d4d4d,false,6);
   LinearLayout row=box(false);add(c,row,10);
   save[i]=action(row,"保存配置",4);save[i].setOnClickListener(v->persist());
-  flex(row,new View(this));undo[i]=action(row,"撤销更改",5);undo[i].setOnClickListener(v->{draft=saved;message="";render();});
+  flex(row,new View(this));undo[i]=action(row,"撤销更改",5);undo[i].setOnClickListener(v->{draft=saved;draftDev=savedDev;message="";recomputeMatch();render();});
  }
  private void shortcuts(LinearLayout body){
   LinearLayout row=box(false);add(body,row,12);
@@ -159,12 +161,45 @@ public final class Panel extends Activity {
   hero(body);config(body,0);shortcuts(body);
   LinearLayout c=card(body,CARD);
   line(c,"适配基线",19,WHITE,true,0);
-  line(c,"vivo X300 Ultra   ·   V2547A / PD2547",14,WHITE,true,12);
-  line(c,"OriginOS 7   ·   Android 17\nPD2547B_A_17.1.17.2.W10",13,DIM,false,5);
-  line(c,"相机  16.3.2.55  /  16.3.2.51\n相册  11.0.8.6",14,DIM,false,10);
+  line(c,"vivo X300 Ultra   ·   PD2547",14,WHITE,true,12);
+  line(c,"相机  16.3.2.55  /  16.3.2.51",13,DIM,false,4);
+  line(c,"vivo X300 Pro   ·   PD2502",14,WHITE,true,10);
+  line(c,"相机  16.3.2.62",13,DIM,false,4);
+  line(c,"原厂相册  11.0.8.6（双机型通用）",13,DIM,false,8);
   View rule=new View(this);rule.setBackgroundColor(0xff494949);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(16);c.addView(rule,lp);
   line(c,"当前设备",16,WHITE,true,15);
   line(c,Build.MODEL+"   ·   "+Build.DEVICE+"   ·   Android "+Build.VERSION.RELEASE+"\n"+Build.DISPLAY,13,DIM,false,7);
+  devModeInfo=line(c,"",13,CYAN,true,10);
+  LinearLayout devRow=box(false);add(c,devRow,10);
+  btnAutoDev=box(false);btnAutoDev.setGravity(Gravity.CENTER);btnAutoDev.setMinimumHeight(dp(44));pad(btnAutoDev,10,8);
+  btnAutoDevLabel=text("自动验证",13,WHITE,true);btnAutoDev.addView(btnAutoDevLabel);
+  LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(0,-2,1);alp.rightMargin=dp(6);devRow.addView(btnAutoDev,alp);
+  btnManualDev=box(false);btnManualDev.setGravity(Gravity.CENTER);btnManualDev.setMinimumHeight(dp(44));pad(btnManualDev,10,8);
+  btnManualDevLabel=text("手动选择",13,WHITE,true);btnManualDev.addView(btnManualDevLabel);
+  LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,-2,1);mlp.leftMargin=dp(6);devRow.addView(btnManualDev,mlp);
+  btnAutoDev.setOnClickListener(v->{
+   draftDev=DEV_AUTO;message="";recomputeMatch();render();
+   boolean okC=check(CAM),okG=check(GAL);
+   String msg=isSupportedDevice(Build.DEVICE)
+    ?(okC&&okG?"自动验证通过："+deviceLabel(Build.DEVICE):"自动识别为 "+Build.DEVICE+"，请核对上方相机/相册版本")
+    :"本机 "+Build.DEVICE+" 未自动匹配，可点击手动选择";
+   Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();
+  });
+  btnManualDev.setOnClickListener(v->{
+   String[] items={"自动验证（按本机 "+Build.DEVICE+"）","vivo X300 Ultra（PD2547）","vivo X300 Pro（PD2502）"};
+   String[] vals={DEV_AUTO,DEV_U,DEV_P};
+   int checked=DEV_U.equals(draftDev)?1:DEV_P.equals(draftDev)?2:0;
+   new AlertDialog.Builder(this)
+    .setTitle("选择机型配置")
+    .setSingleChoiceItems(items,checked,(d,which)->{
+     draftDev=vals[which];message="";recomputeMatch();render();d.dismiss();
+     String eff=effectiveDevice(Build.DEVICE,draftDev);
+     String res=(check(CAM)&&check(GAL))?"（相机/相册已匹配）":"（请核对版本校验结果）";
+     Toast.makeText(this,"已切换至 "+deviceLabel(eff)+res,Toast.LENGTH_SHORT).show();
+    })
+    .setNegativeButton("取消",null)
+    .show();
+  });
   camInfo=line(c,"",13,WHITE,false,12);galInfo=line(c,"",13,WHITE,false,5);connection=line(c,"",13,DIM,false,7);
   c=card(body,CARD);line(c,"注意事项",19,WHITE,true,0);
   note(c,"01   启用模块","在 LSPosed 中勾选相机和相册。系统更新后请重新核对版本，应用代码校验不通过时，对应开关会锁定。");
@@ -182,7 +217,7 @@ public final class Panel extends Activity {
   heading(body,i);
   if(i==0){overview(body);return;}
   if(i==1){
-   feature(body,2,"拍照与人文基础风格","在后置拍照与人文模式的基础菜单中补齐晴天、经典电影、当代电影、柔灰和浓彩。","后置相机   ·   基础","X500");
+   feature(body,2,"拍照与人文基础风格","在后置拍照与人文模式的基础菜单中补齐 X500 基础风格（暖光、冷影、晴天、经典电影、当代电影、柔灰、浓彩与人文银盐）。","后置相机   ·   基础","X500");
    feature(body,3,"坐标无框水印","在原厂相机的水印菜单中加入坐标无框模板。开启后，请到相机内选择模板。","照片水印   ·   位置","无框");
   }else if(i==2){
    feature(body,5,"X500 电影风格","为后置录像加入 6 款电影风格，以及暖光、冷影两款色表。","后置录像   ·   SDR / 杜比 HDR","8 款");
@@ -197,7 +232,7 @@ public final class Panel extends Activity {
  private void enabled(View v,boolean yes){v.setEnabled(yes);v.setAlpha(yes?1:.42f);}
  private void render(){
   refreshing=true;
-  boolean ready=store!=null,dirty=draft!=saved;
+  boolean ready=store!=null,dirty=draft!=saved||!draftDev.equals(savedDev);
   int active=draft&FEATURES,n=Integer.bitCount(active);
   number.setText(loaded?""+n:"–");dial.setCount(n);
   String preset="自定义配置";
@@ -235,33 +270,55 @@ public final class Panel extends Activity {
   if(store==null)return;
   String s=Integer.toBinaryString(64|draft).substring(1);
   try{
-   store.edit().putString(KEY_V2,s).apply();
-   if(!s.equals(store.getString(KEY_V2,"")))throw new IllegalStateException();
-   saved=draft;message="请强行停止对应应用，再重新打开以应用配置。";
+   store.edit().putString(KEY_V2,s).putString(KEY_DEV,draftDev).apply();
+   if(!s.equals(store.getString(KEY_V2,""))||!draftDev.equals(normalizeDevicePref(store.getString(KEY_DEV,DEV_AUTO))))throw new IllegalStateException();
+   saved=draft;savedDev=draftDev;message="请强行停止对应应用，再重新打开以应用配置。";
   }catch(RuntimeException e){message="保存失败，请检查 LSPosed 连接。";}
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();render();
  }
  private String report(String pkg,boolean ok,boolean scope){
   return (pkg.equals(CAM)?"相机  ":"相册  ")+version(pkg)+"   ·   "+(!ok?"版本不匹配":store==null?"版本匹配":scope?"已匹配":"未勾选作用域");
  }
+ private void recomputeMatch(){
+  boolean g=check(GAL),c=check(CAM);
+  if(store!=null){
+   allowed=(g&&galScope?3:0)|(c&&camScope?44:0);
+   if(allowed!=0)allowed|=16;
+  }else{
+   allowed=0;
+  }
+  camInfo.setText(report(CAM,c,camScope));
+  galInfo.setText(report(GAL,g,galScope));
+  boolean autoMode=DEV_AUTO.equals(draftDev);
+  if(autoMode){
+   devModeInfo.setText("当前模式：自动验证  ·  识别为 "+deviceLabel(Build.DEVICE)+(isSupportedDevice(Build.DEVICE)?"":"（未在适配列表）"));
+  }else{
+   devModeInfo.setText("当前模式：手动选择  ·  "+deviceLabel(draftDev)+(draftDev.equals(Build.DEVICE)?"":"（本机 "+Build.DEVICE+"）"));
+  }
+  btnAutoDev.setBackground(round(autoMode?WHITE:0xff393939,22,autoMode?0:0xff5a5a5a,autoMode?0:1));
+  btnAutoDevLabel.setTextColor(autoMode?INK:WHITE);
+  btnManualDev.setBackground(round(!autoMode?WHITE:0xff393939,22,!autoMode?0:0xff5a5a5a,!autoMode?0:1));
+  btnManualDevLabel.setTextColor(!autoMode?INK:WHITE);
+ }
  private void connect(XposedService s){
   if(isDestroyed())return;
-  store=null;allowed=0;
-  boolean g=check(GAL),c=check(CAM),gs=false,cs=false;
+  store=null;allowed=0;camScope=false;galScope=false;
   connection.setText("LSPosed 未连接");
   try{
    if(s!=null){
-    java.util.List<String> scope=s.getScope();gs=scope.contains(GAL);cs=scope.contains(CAM);
+    java.util.List<String> scope=s.getScope();galScope=scope.contains(GAL);camScope=scope.contains(CAM);
     SharedPreferences prefs=s.getRemotePreferences(FILE);
     int mask=configV2(prefs.getString(KEY_V2,null),prefs.getString("photo_v1",null),prefs.getString(KEY,""));
-    if(!loaded||draft==saved||mask!=saved)draft=mask;
-    saved=mask;loaded=true;
+    String storedDev=normalizeDevicePref(prefs.getString(KEY_DEV,DEV_AUTO));
+    boolean clean=draft==saved&&draftDev.equals(savedDev);
+    if(!loaded||clean||mask!=saved)draft=mask;
+    if(!loaded||clean||!storedDev.equals(savedDev))draftDev=storedDev;
+    saved=mask;savedDev=storedDev;loaded=true;
     connection.setText("LSPosed API "+s.getApiVersion()+"   ·   已连接");
-    allowed=(g&&gs?3:0)|(c&&cs?44:0);if(allowed!=0)allowed|=16;
     store=prefs;
    }
   }catch(RuntimeException e){connection.setText("LSPosed 读取失败，请重开面板");}
-  camInfo.setText(report(CAM,c,cs));galInfo.setText(report(GAL,g,gs));render();
+  recomputeMatch();render();
  }
  private void select(int i){
   if(page==i)pages[i].smoothScrollTo(0,0);
@@ -272,11 +329,11 @@ public final class Panel extends Activity {
   }
  }
  protected void onSaveInstanceState(Bundle b){
-  super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("saved",saved);b.putInt("draft",draft);b.putBoolean("loaded",loaded);
+  super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("saved",saved);b.putInt("draft",draft);b.putString("savedDev",savedDev);b.putString("draftDev",draftDev);b.putBoolean("loaded",loaded);
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
-  if(b!=null){page=b.getInt("page");saved=b.getInt("saved");draft=b.getInt("draft");loaded=b.getBoolean("loaded");}
+  if(b!=null){page=b.getInt("page");saved=b.getInt("saved");draft=b.getInt("draft");savedDev=normalizeDevicePref(b.getString("savedDev"));draftDev=normalizeDevicePref(b.getString("draftDev"));loaded=b.getBoolean("loaded");}
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(BG);
   for(int i=0;i<4;i++)buildPage(root,i);

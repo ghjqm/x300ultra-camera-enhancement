@@ -3,8 +3,10 @@ import java.util.zip.*;
 import java.util.*;
 final class Profile {
  static final String MOD="cn.pd2547.x500", CAM="com.android.camera", GAL="com.vivo.gallery", FILE="controls", KEY="v1", KEY_V2="v2";
+ static final String KEY_DEV="dev", DEV_AUTO="auto", DEV_U="PD2547", DEV_P="PD2502";
  static final long[] C={4161218854L,2375855865L,2318157693L,3112353714L,2320983048L,2856117326L,2332495833L,4019188907L};
  static final long[] C55={51090630L,4276343913L,1017728974L,3453992163L,2461651546L,59850654L,74246937L,2301112495L};
+ static final long[] C62={0x324f5542L,0x36e86ac1L,0x3ea3f5b5L,0x352bf7c9L,0x5ad85abaL,0xdc254e7eL,0xd387308aL,0x7ace2f48L};
  static final long[] G={2182124895L,1419370822L,2073761775L,3700808814L,4228217956L,3476032701L,1487641759L,3750819625L,3081874910L,2901573102L,3105212523L,3149872333L};
  private static boolean matchesCrcs(String path,long[] wanted){
   try(ZipFile z=new ZipFile(path)){
@@ -19,15 +21,40 @@ final class Profile {
    return true;
   }catch(Exception e){return false;}
  }
+ static String normalizeDevicePref(String v){
+  if(DEV_U.equals(v))return DEV_U;
+  if(DEV_P.equals(v))return DEV_P;
+  return DEV_AUTO;
+ }
+ static String effectiveDevice(String actual,String pref){
+  String p=normalizeDevicePref(pref);
+  return DEV_AUTO.equals(p)?actual:p;
+ }
+ static boolean isSupportedDevice(String device){
+  return DEV_U.equals(device)||DEV_P.equals(device);
+ }
+ static String deviceLabel(String device){
+  if(DEV_U.equals(device))return "vivo X300 Ultra (PD2547)";
+  if(DEV_P.equals(device))return "vivo X300 Pro (PD2502)";
+  return device==null?"未知设备":device;
+ }
  static int cameraVersion(String path){
   if(matchesCrcs(path,C))return 51;
   if(matchesCrcs(path,C55))return 55;
+  if(matchesCrcs(path,C62))return 62;
   return 0;
  }
  static boolean matches(String device,String pkg,String path) {
-  if(!"PD2547".equals(device))return false;
-  if(CAM.equals(pkg))return cameraVersion(path)!=0;
-  if(GAL.equals(pkg))return matchesCrcs(path,G);
+  if(DEV_U.equals(device)){
+   if(CAM.equals(pkg)){int v=cameraVersion(path);return v==51||v==55;}
+   if(GAL.equals(pkg))return matchesCrcs(path,G);
+   return false;
+  }
+  if(DEV_P.equals(device)){
+   if(CAM.equals(pkg))return cameraVersion(path)==62;
+   if(GAL.equals(pkg))return matchesCrcs(path,G);
+   return false;
+  }
   return false;
  }
  static int bits(String s){return s!=null&&s.matches("[01]{5,6}")?Integer.parseInt(s,2):0;}

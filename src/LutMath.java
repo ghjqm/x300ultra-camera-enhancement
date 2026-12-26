@@ -25,16 +25,20 @@ final class LutMath {
  }
 
  static String assetForFilter(int filterType, int camVer) {
-  if (camVer == 55) {
-   return filterType == 235 ? "newfilter/new_filter_sunny_day.png" : null;
-  }
   switch (filterType) {
+   case 200: return "newfilter/filter_vibrant.png";
+   case 201: return "newfilter/filter_muted.png";
+   case 202: return "newfilter/filter_modern.png";
    case 235: return "newfilter/new_filter_sunny_day.png";
-   case 5207: return "newfilter/new_filter_warm_light.png";
-   case 5219: return "newfilter/new_filter_cold_shadow.png";
-   case 2235: return "newfilter/filter_human_gelatin_silver.png";
+   case 5207: return camVer == 55 ? null : "newfilter/new_filter_warm_light.png";
+   case 5219: return camVer == 55 ? null : "newfilter/new_filter_cold_shadow.png";
+   case 2235: return camVer == 55 ? null : "newfilter/filter_human_gelatin_silver.png";
    default: return null;
   }
+ }
+
+ static boolean shouldSuppressHalFilter(int filterType) {
+  return filterType == 201;
  }
 
  static void applyPixels(int[] pixels, int offset, int count, int[] lut, float intensity) {
