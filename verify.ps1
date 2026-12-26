@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$ApkDir,[string]$Cam55Apk="")
 $ErrorActionPreference='Stop'
 $java='D:\AndroidDev\jdk-17.0.21.1+2\bin'
 $bt='D:\AndroidDev\sdk\build-tools\35.0.0'
-$apk=Join-Path $PSScriptRoot 'release\X300UltraX500Pro-0.4.5.apk'
+$apk=Join-Path $PSScriptRoot 'release\X300UltraX500Pro-0.4.4.apk'
 $tmp=Join-Path $env:TEMP ('x500-check-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 & "$java\javac.exe" -d $tmp "$PSScriptRoot\src\Profile.java" "$PSScriptRoot\src\LutMath.java" "$PSScriptRoot\src\JpegSplice.java" "$PSScriptRoot\src\VideoLut.java" "$PSScriptRoot\tests\Verify.java"
@@ -23,4 +23,3 @@ $classes=& "$bt\dexdump.exe" "$tmp\apk\classes.dex" | Select-String 'Class descr
 if(!($classes -match 'Lcn/pd2547/x500/Entry;') -or !($classes -match 'Lcn/pd2547/x500/Panel;') -or !($classes -match 'Lcn/pd2547/x500/LutMath;') -or !($classes -match 'Lcn/pd2547/x500/JpegSplice;') -or !($classes -match 'Lcn/pd2547/x500/PhotoLut;') -or !($classes -match 'Lcn/pd2547/x500/VideoLut;') -or ($classes -match 'Lde/robv/android/xposed/')){throw 'classes'}
 Write-Output 'PASS entry, DEX, stubs excluded, alignment'
 Get-FileHash $apk | Select-Object -ExpandProperty Hash
-

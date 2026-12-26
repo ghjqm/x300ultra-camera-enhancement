@@ -1,8 +1,8 @@
 # x300ultra相机增强计划
 
-面向国行 vivo X300 Ultra（PD2547）的 LSPosed 模块。当前版本为 **0.4.4**，包名为 `cn.pd2547.x500`。
+面向国行 vivo X300 Ultra（PD2547）的 LSPosed 模块。当前版本为 **0.4.5**，包名为 `cn.pd2547.x500`。
 
-[下载 0.4.4 测试包](release/X300UltraX500Pro-0.4.4.apk)
+[下载 0.4.5 测试包](release/X300UltraX500Pro-0.4.5.apk)
 
 ## 0.4.4 更新
 
