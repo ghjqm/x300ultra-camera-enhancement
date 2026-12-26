@@ -60,11 +60,31 @@ final class Profile {
  static int bits(String s){return s!=null&&s.matches("[01]{5,6}")?Integer.parseInt(s,2):0;}
  static final String SILVER="humanity_gelatin_silver";
  static final List<String> BASIC=Collections.unmodifiableList(Arrays.asList("warm_light","cold_shadow","sunny","classicmovie","modern","muted","vibrant"));
+ static final List<String> STYLE_SYNTH=Collections.unmodifiableList(Arrays.asList("classicmovie","modern","muted","vibrant"));
  static final List<String> HUMANITIES_BASIC=Collections.unmodifiableList(Arrays.asList("warm_light","cold_shadow","sunny","classicmovie","modern","muted","vibrant",SILVER));
  static final List<String> OTA55_MISSING=Collections.unmodifiableList(Arrays.asList("sunny","classicmovie","modern","muted","vibrant"));
  static boolean isTrackedStyle(Object id){return BASIC.contains(id)||SILVER.equals(id);}
  static boolean isOta55Injected(Object id){return OTA55_MISSING.contains(id);}
  static boolean photoMode(String mode){return "photo".equals(mode)||"humanities".equals(mode);}
+ static boolean styleMode(String mode){return "portrait".equals(mode)||"scenery".equals(mode);}
+ static boolean isStyleSynth(Object id){return STYLE_SYNTH.contains(id);}
+ static String styleSynthAsset(String id){
+  if("classicmovie".equals(id))return "newfilter/new_filter_classicmovie.png";
+  if("modern".equals(id))return "newfilter/filter_modern.png";
+  if("muted".equals(id))return "newfilter/filter_muted.png";
+  if("vibrant".equals(id))return "newfilter/filter_vibrant.png";
+  return null;
+ }
+ static int styleSynthFilterValue(String id){
+  if("classicmovie".equals(id))return 159;
+  if("vibrant".equals(id))return 200;
+  if("muted".equals(id))return 201;
+  if("modern".equals(id))return 202;
+  return -1;
+ }
+ static int styleSynthDefaultLevel(String id){
+  return "classicmovie".equals(id)?80:(isStyleSynth(id)?100:-1);
+ }
  static boolean basicAfterDivider(List<?> list,int divider){
   return divider>=0&&(list.indexOf("stylecolor_vivid")>divider||list.indexOf("stylecolor_film")>divider);
  }
@@ -87,6 +107,35 @@ final class Profile {
    int add=out.indexOf("add");
    out.addAll(add>=0?add:out.size(),missing);
   }
+  return out;
+ }
+ static List<?> injectStyle(String mode,List<?> orig){
+  if(!styleMode(mode)||orig==null||orig.isEmpty()||orig.indexOf("divider")==0)return orig;
+  for(Object o:orig)if(!(o instanceof String))return orig;
+  List<String> missing=new ArrayList<>();
+  for(String id:BASIC)if(!orig.contains(id))missing.add(id);
+  if(missing.isEmpty())return orig;
+  ArrayList<Object> out=new ArrayList<>(orig);
+  int pos=out.indexOf("divider");
+  if(basicAfterDivider(out,pos)){
+   int add=out.indexOf("add");
+   int insertAt=add>pos?add:out.size();
+   out.addAll(insertAt,missing);
+  }else if(pos>=0){
+   out.addAll(pos,missing);
+  }else{
+   int add=out.indexOf("add");
+   out.addAll(add>=0?add:out.size(),missing);
+  }
+  return out;
+ }
+ static List<?> withStyleBasicCategory(List<?> orig){
+  if(orig==null)return null;
+  boolean all=true;
+  for(String id:BASIC)if(!orig.contains(id)){all=false;break;}
+  if(all)return orig;
+  ArrayList<Object> out=new ArrayList<>(orig);
+  for(String id:BASIC)if(!out.contains(id))out.add(id);
   return out;
  }
  static List<?> withBasicCategory(List<?> orig){

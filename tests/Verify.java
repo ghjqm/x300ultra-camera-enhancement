@@ -104,6 +104,46 @@ public class Verify {
   java.util.List<String> dividerFirst=java.util.Arrays.asList("divider","other");
   test(inject("humanities",dividerFirst)==dividerFirst,"divider first");
   test(inject("video",stock)==stock&&inject("portrait",stock)==stock&&inject(null,stock)==stock,"non-photo mode");
+  test(styleMode("portrait")&&styleMode("scenery")&&!styleMode("photo")&&!styleMode("humanities")&&!styleMode("video")&&!styleMode(null),"styleMode");
+  for(String id:STYLE_SYNTH)test(isStyleSynth(id),"isStyleSynth "+id);
+  test(!isStyleSynth("warm_light")&&!isStyleSynth("cold_shadow")&&!isStyleSynth("sunny")&&!isStyleSynth(SILVER)&&!isStyleSynth(null),"not styleSynth");
+  test("newfilter/new_filter_classicmovie.png".equals(styleSynthAsset("classicmovie")),"synth asset classic");
+  test("newfilter/filter_modern.png".equals(styleSynthAsset("modern")),"synth asset modern");
+  test("newfilter/filter_muted.png".equals(styleSynthAsset("muted")),"synth asset muted");
+  test("newfilter/filter_vibrant.png".equals(styleSynthAsset("vibrant")),"synth asset vibrant");
+  test(styleSynthAsset("warm_light")==null&&styleSynthAsset(null)==null,"synth asset null");
+  test(styleSynthFilterValue("classicmovie")==159&&styleSynthFilterValue("vibrant")==200&&styleSynthFilterValue("muted")==201&&styleSynthFilterValue("modern")==202&&styleSynthFilterValue("sunny")==-1,"synth filter val");
+  test(styleSynthDefaultLevel("classicmovie")==80&&styleSynthDefaultLevel("modern")==100&&styleSynthDefaultLevel("muted")==100&&styleSynthDefaultLevel("vibrant")==100&&styleSynthDefaultLevel("sunny")==-1,"synth default level");
+
+  java.util.List<String> sceneryAfter=java.util.Arrays.asList("scenery_soft","scenery_atmosphere","divider","stylecolor_vivid","warm_light","cold_shadow","add");
+  java.util.List<?> sceneryOut=injectStyle("scenery",sceneryAfter);
+  test(sceneryOut instanceof ArrayList&&sceneryOut.size()==12&&sceneryOut.indexOf("divider")==2&&sceneryOut.indexOf("add")==11,"scenery after divider before add");
+  test(!sceneryOut.contains(SILVER)&&sceneryOut.indexOf("warm_light")==4&&sceneryOut.indexOf("cold_shadow")==5,"scenery keeps native and excludes silver");
+  for(String id:BASIC)test(sceneryOut.indexOf(id)>2&&sceneryOut.indexOf(id)<11&&sceneryOut.indexOf(id)==sceneryOut.lastIndexOf(id),"scenery "+id);
+  test(injectStyle("scenery",sceneryOut)==sceneryOut&&sceneryAfter.size()==7,"scenery idempotent no mutation");
+
+  java.util.List<String> portraitBefore=java.util.Arrays.asList("none","stylecolor_vivid","divider","portrait_shadow");
+  java.util.List<?> portraitOut=injectStyle("portrait",portraitBefore);
+  test(portraitOut instanceof ArrayList&&portraitOut.size()==11&&portraitOut.indexOf("divider")==9&&!portraitOut.contains(SILVER),"portrait before divider");
+  for(String id:BASIC)test(portraitOut.indexOf(id)>=2&&portraitOut.indexOf(id)<9&&portraitOut.indexOf(id)==portraitOut.lastIndexOf(id),"portrait "+id);
+  test(injectStyle("portrait",portraitOut)==portraitOut&&portraitBefore.size()==4,"portrait idempotent no mutation");
+
+  java.util.List<String> styleNoDivAdd=java.util.Arrays.asList("scenery_soft","add");
+  java.util.List<?> styleNoDivAddOut=injectStyle("scenery",styleNoDivAdd);
+  test(styleNoDivAddOut.size()==9&&styleNoDivAddOut.indexOf("add")==8&&!styleNoDivAddOut.contains(SILVER),"style no div with add");
+  java.util.List<String> styleNoDiv=java.util.Arrays.asList("scenery_soft");
+  java.util.List<?> styleNoDivOut=injectStyle("portrait",styleNoDiv);
+  test(styleNoDivOut.size()==8&&!styleNoDivOut.contains(SILVER),"style no div");
+  test(injectStyle("photo",sceneryAfter)==sceneryAfter&&injectStyle("video",sceneryAfter)==sceneryAfter&&injectStyle(null,sceneryAfter)==sceneryAfter,"style guard mode");
+  java.util.List<?> styleTyped=java.util.Arrays.asList("none",17);
+  test(injectStyle("scenery",null)==null&&injectStyle("portrait",Collections.emptyList()).isEmpty()&&injectStyle("scenery",dividerFirst)==dividerFirst&&injectStyle("portrait",styleTyped)==styleTyped,"style guard list");
+
+  java.util.List<String> styleCatOrig=java.util.Arrays.asList("stylecolor_vivid","stylecolor_film");
+  java.util.List<?> styleCatNext=withStyleBasicCategory(styleCatOrig);
+  test(styleCatNext!=styleCatOrig&&styleCatOrig.size()==2&&styleCatNext.size()==9&&!styleCatNext.contains(SILVER),"withStyleBasicCategory no mutation");
+  for(String id:BASIC)test(styleCatNext.contains(id),"styleCat "+id);
+  test(withStyleBasicCategory(styleCatNext)==styleCatNext&&withStyleBasicCategory(null)==null,"withStyleBasicCategory idempotent/null");
+  verifyStyleAssets("cam51",args[0]);
   test(inject("humanities",null)==null,"null list");
   test(inject("photo",java.util.Collections.emptyList()).isEmpty(),"photo empty");
   test(inject("humanities",java.util.Collections.emptyList()).isEmpty(),"humanities empty");
@@ -149,6 +189,7 @@ public class Verify {
      }
     }
    }
+   verifyStyleAssets("cam55",args[3]);
   }
   if(args.length>=6){
    test(matches("PD2502",CAM,args[4]),"cam62 matches");
@@ -183,6 +224,7 @@ public class Verify {
      }
     }
    }
+   verifyStyleAssets("cam62",args[4]);
   }
   verifyLutMath(args[0]);
   verifyJpegSplice();
@@ -190,6 +232,27 @@ public class Verify {
   System.out.println("PASS "+n+" checks");
  }
 
+ static void verifyStyleAssets(String label,String camApk)throws Exception{
+  String[] paths={
+   "newfilter/new_filter_classicmovie.png",
+   "nightstylefilter/filter_night_style_warm_light.png",
+   "nightstylefilter/filter_night_style_cold_shadow.png",
+   "nightstylefilter/filter_night_style_sunny_day.png",
+   "portraitstylefilter/filter_portrait_warm_light.png",
+   "portraitstylefilter/filter_portrait_cold_shadow.png",
+   "portraitstylefilter/filter_portrait_sunny_day.png"
+  };
+  try(ZipFile z=new ZipFile(camApk)){
+   for(String p:paths){
+    ZipEntry e=z.getEntry("assets/"+p);
+    test(e!=null,label+" style asset exists "+p);
+    try(InputStream in=z.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,label+" style asset dims "+p);
+    }
+   }
+  }
+ }
  static void verifyVideoLut(String camApk,String modApk)throws Exception{
   String[] missing={"film_style_modern","film_style_classic","film_style_muted","film_style_afterglow","film_style_sunny_day","film_style_vibrant"};
   for(String id:missing){

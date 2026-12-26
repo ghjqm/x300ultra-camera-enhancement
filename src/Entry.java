@@ -132,7 +132,7 @@ public final class Entry extends XposedModule {
     if((b&1)!=0)attempt("500017",()->gallery("j0","500017"));
     if((b&2)!=0)attempt("500022",()->gallery("k0","500022"));
    }else{
-    if((b&4)!=0){attempt("basic",this::basic);attempt("photo lut",this::photoLut);}
+    if((b&4)!=0){attempt("basic",this::basic);attempt("style modes",this::styleModes);attempt("photo lut",this::photoLut);}
     if((b&8)!=0){attempt("watermark list",this::watermarkList);attempt("watermark pool",this::pool);}
     if((b&32)!=0)attempt("video style",this::videoStyle);
     if(diag&&(b&4)!=0)attempt("capture",this::captureLog);
@@ -257,6 +257,182 @@ public final class Entry extends XposedModule {
    });
   }
  }
+ private void styleModes()throws Exception{
+  attempt("style list",()->{
+   Class<?> ssmCls=type(CAM+".setting.SettingSupportManager");
+   Method mGetStyleList=ssmCls.getDeclaredMethod("getSupportStyleConfigList",String.class,boolean.class,String.class,boolean.class,boolean.class);
+   after(mGetStyleList,p->{
+    if(!(p.args[0] instanceof String)||!styleMode((String)p.args[0])||!Boolean.FALSE.equals(p.args[1])||!(p.getResult() instanceof List))return;
+    List<?> orig=(List<?>)p.getResult();
+    List<?> next=injectStyle((String)p.args[0],orig);
+    if(next!=orig)p.setResult(next instanceof ArrayList?next:new ArrayList<>(next));
+    if(diag)event("STYLE_LIST "+p.args[0]+" in="+orig.size()+" split="+orig.indexOf("divider")+" out="+next.size());
+   });
+   deoptimize(mGetStyleList);
+   try{
+    Class<?> module=type(CAM+".setting.CameraModuleIdInfo"),lens=type(CAM+".setting.CameraIdInfo");
+    Method mReset=ssmCls.getDeclaredMethod("resetStyleData",lens,module,boolean.class,boolean.class,boolean.class,Map.class);
+    deoptimize(mReset);
+   }catch(Throwable ignored){}
+  });
+  attempt("style res fallback",()->{
+   Method mMulti=type(CAM+".setting.api.AppResourceUtil").getDeclaredMethod("getMultiTypedArray",Context.class,List.class,String.class,Class.class);
+   hook(mMulti).intercept(chain->{
+    if(!"cfg_style_".equals(chain.getArg(2))||!(chain.getArg(1) instanceof List)||!(chain.getArg(0) instanceof Context)||!(chain.getArg(3) instanceof Class))return chain.proceed();
+    List<?> ids=(List<?>)chain.getArg(1);
+    boolean need=false;
+    for(Object o:ids)if(isStyleSynth(o)){need=true;break;}
+    if(!need)return chain.proceed();
+    try{
+     android.content.res.Resources res=((Context)chain.getArg(0)).getResources();
+     Class<?> rArr=(Class<?>)chain.getArg(3);
+     ArrayList<Object> out=new ArrayList<>(ids.size());
+     for(Object o:ids){
+      String id=String.valueOf(o);
+      Field f;
+      try{f=rArr.getField("cfg_style_"+id);}
+      catch(NoSuchFieldException e){
+       if(isStyleSynth(id))f=rArr.getField("cfg_filter_"+id);
+       else break;
+      }
+      out.add(res.obtainTypedArray(f.getInt(null)));
+     }
+     return out;
+    }catch(Throwable t){
+     event("SKIP AppResourceUtil.getMultiTypedArray "+t.getClass().getSimpleName());
+     return chain.proceed();
+    }
+   });
+   deoptimize(mMulti);
+   event("REGISTER AppResourceUtil.getMultiTypedArray");
+  });
+  attempt("style dao extra",()->{
+   Class<?> sdeCls=type(CAM+".entity.StyleDataEntity");
+   Class<?> seCls=type(CAM+".entity.StyleDataEntity$StyleExtra");
+   Class<?> bdCls=type(CAM+".entity.BaseData");
+   Class<?> beCls=type(CAM+".entity.BaseData$BaseExtra");
+   Field fId=findField(sdeCls,"id"),fExtra=findField(sdeCls,"extra");
+   Field fGl=findField(beCls,"GLRender");
+   Field fStyleVal=findField(seCls,"styleValue"),fNoPkg=findField(seCls,"supportMakeupNoPackage");
+   Field fDefLvl=findField(seCls,"defaultStyleLevel"),fCurLvl=findField(seCls,"currentStyleLevel");
+   Constructor<?> seCtor=seCls.getDeclaredConstructor(sdeCls);seCtor.setAccessible(true);
+   Method mSetExtra=bdCls.getDeclaredMethod("setExtra",beCls);mSetExtra.setAccessible(true);
+   Method mGetAll=type(CAM+".additionnew.style.StyleDao").getDeclaredMethod("getDefaultStyleAll",List.class,String.class);
+   mGetAll.setAccessible(true);
+   after(mGetAll,p->{
+    if(!(p.getResult() instanceof List))return;
+    for(Object item:(List<?>)p.getResult()){
+     if(!sdeCls.isInstance(item))continue;
+     Object idObj=fId.get(item);
+     if(!isStyleSynth(idObj))continue;
+     String id=(String)idObj;
+     Object extra=fExtra.get(item);
+     if(!seCls.isInstance(extra)){
+      extra=seCtor.newInstance(item);
+      mSetExtra.invoke(item,extra);
+     }
+     fGl.setInt(extra,1);
+     fStyleVal.setInt(extra,0);
+     fNoPkg.setInt(extra,1);
+     int defLvl=styleSynthDefaultLevel(id);
+     fDefLvl.setInt(extra,defLvl);
+     if(fCurLvl.getInt(extra)<=0)fCurLvl.setInt(extra,defLvl);
+    }
+   });
+   deoptimize(mGetAll);
+  });
+  attempt("style category",()->{
+   Class<?> sdb=type(CAM+".featureconfig.configuration.database.StyleDataBase");
+   Method m=sdb.getDeclaredMethod("getStyleBasicVersionList");
+   after(m,p->{if(p.getResult() instanceof List)p.setResult(withStyleBasicCategory((List<?>)p.getResult()));});
+   deoptimize(m);
+   try{
+    Method mp=sdb.getDeclaredMethod("isPersonalizedStyle",String.class);
+    after(mp,p->{if(BASIC.contains(p.args[0]))p.setResult(Boolean.FALSE);});
+    deoptimize(mp);
+   }catch(Throwable t){event("UNAVAILABLE isPersonalizedStyle "+t.getClass().getSimpleName());}
+   for(String name:new String[]{"COLOR_STYLE_SET","COLOR_STYLE_SET_X300","COLOR_STYLE_SET_V5","COLOR_STYLE_SET_V6","COLOR_STYLE_IN_STYLE","COLOR_STYLE_SCENERY_IN_STYLE","STYLE_SCENERY_REMOSAIC_FOR_RULE_STATE"}){
+    try{
+     Field f=sdb.getDeclaredField(name);
+     f.setAccessible(true);
+     Object cur=f.get(null);
+     if(cur instanceof List)f.set(null,withStyleBasicCategory((List<?>)cur));
+    }catch(Throwable ignored){}
+   }
+  });
+  attempt("style gl night",()->{
+   String clsName=camVer==62?"b8.b":"j8.b";
+   Class<?> nightCls=type(clsName);
+   Constructor<?> cNight=nightCls.getDeclaredConstructor(String.class);cNight.setAccessible(true);
+   Field fI=nightCls.getDeclaredField("i"),fJ=nightCls.getDeclaredField("j"),fK=nightCls.getDeclaredField("k");
+   fI.setAccessible(true);fJ.setAccessible(true);fK.setAccessible(true);
+   hook(cNight).intercept(chain->{
+    Object res=chain.proceed();
+    try{
+     if(chain.getArg(0) instanceof String){
+      String id=(String)chain.getArg(0);
+      String asset=styleSynthAsset(id);
+      Object self=chain.getThisObject();
+      if(asset!=null&&self!=null&&fJ.get(self)==null){
+       fI.set(self,id);
+       fJ.set(self,asset);
+       fK.set(self,"1");
+       if(diag)record("STYLE_GL_NIGHT id="+id+" asset="+asset);
+      }
+     }
+    }catch(Throwable t){event("SKIP "+clsName+".<init> "+t.getClass().getSimpleName());}
+    return res;
+   });
+   event("REGISTER "+clsName+".<init>");
+  });
+  attempt("style gl portrait",()->{
+   String clsName=camVer==62?"d8.b":"l8.b";
+   Class<?> portCls=type(clsName);
+   Constructor<?> cPort=null;
+   for(Constructor<?> c:portCls.getDeclaredConstructors()){
+    Class<?>[] pt=c.getParameterTypes();
+    if(pt.length==11&&pt[2]==String.class){cPort=c;break;}
+   }
+   if(cPort==null)throw new NoSuchMethodException(clsName+".<init>(11)");
+   cPort.setAccessible(true);
+   Field fA=findField(portCls,"a"),fB=findField(portCls,"b"),fC=findField(portCls,"c"),fD=findField(portCls,"d");
+   Field fI=portCls.getDeclaredField("i"),fJ=portCls.getDeclaredField("j"),fK=portCls.getDeclaredField("k");
+   Field fL=portCls.getDeclaredField("l"),fM=portCls.getDeclaredField("m"),fN=portCls.getDeclaredField("n");
+   fI.setAccessible(true);fJ.setAccessible(true);fK.setAccessible(true);
+   fL.setAccessible(true);fM.setAccessible(true);fN.setAccessible(true);
+   hook(cPort).intercept(chain->{
+    Object res=chain.proceed();
+    try{
+     if(chain.getArg(2) instanceof String){
+      String id=(String)chain.getArg(2);
+      String asset=styleSynthAsset(id);
+      Object self=chain.getThisObject();
+      if(asset!=null&&self!=null&&fB.get(self)==null){
+       fA.set(self,id);fB.set(self,asset);fC.set(self,"");fD.set(self,"");
+       fI.set(self,"0");fJ.set(self,"");fK.set(self,"");fL.set(self,"");fM.set(self,"");fN.set(self,null);
+       if(diag)record("STYLE_GL_PORTRAIT id="+id+" asset="+asset);
+      }
+     }
+    }catch(Throwable t){event("SKIP "+clsName+".<init> "+t.getClass().getSimpleName());}
+    return res;
+   });
+   event("REGISTER "+clsName+".<init>");
+  });
+  attempt("style bit resolve",()->{
+   Class<?> ismCls=type(CAM+".setting.api.ISettingManager");
+   Class<?> sdeCls=type(CAM+".entity.StyleDataEntity");
+   Field fId=findField(sdeCls,"id");
+   Method mRes=type(CAM+".additionnew.api.blueImageTone.BlueImageToneAdjusterUtils").getDeclaredMethod("resolveFilterTypeForStyle",ismCls,sdeCls,String.class);
+   after(mRes,p->{
+    if(p.args[1]==null||!(p.getResult() instanceof Integer)||((Integer)p.getResult())>0)return;
+    Object idObj=fId.get(p.args[1]);
+    if(idObj instanceof String){
+     int fv=styleSynthFilterValue((String)idObj);
+     if(fv>0)p.setResult(fv);
+    }
+   });
+  });
+ }
  private void captureLog()throws Exception{
   Class<?> addition=type(CAM+".additionnew.filter.FilterAddition");
   Class<?> captureParam=type(CAM+".cameradevice.api.param.CaptureParam");
@@ -341,12 +517,55 @@ public final class Entry extends XposedModule {
    Class<?> faCls=type(CAM+".additionnew.filter.FilterAddition");
    Class<?> cpCls=type(CAM+".cameradevice.api.param.CaptureParam");
    Method mCap=faCls.getDeclaredMethod("configCaptureParam",cpCls);
+   Field fSm=null;
+   Class<?> sdeCls=null;
+   Field fSdeId=null;
+   Method mGetCurStyleLvl=null;
+   Object p1Key=null;
+   Method mSetB2=null;
+   try{
+    fSm=findField(faCls,"mSettingManager");
+    sdeCls=type(CAM+".entity.StyleDataEntity");
+    fSdeId=findField(sdeCls,"id");
+    mGetCurStyleLvl=sdeCls.getMethod("getCurrentStyleLevel");
+    Class<?> b2=type("com.android.vcamera.mode.manager.b2");
+    Class<?> b2a=type("com.android.vcamera.mode.manager.b2$a");
+    p1Key=b2.getField("p1").get(null);
+    mSetB2=cpCls.getDeclaredMethod("set",b2a,Object.class);
+   }catch(Throwable t){event("UNAVAILABLE style capture "+t.getClass().getSimpleName());}
+   final Field ffSm=fSm,ffSdeId=fSdeId;
+   final Class<?> fSdeCls=sdeCls;
+   final Method fmGetCurStyleLvl=mGetCurStyleLvl,fmSetB2=mSetB2;
+   final Object fp1Key=p1Key;
    hook(mCap).intercept(chain->{
     lastFilter=null;
-    return chain.proceed();
+    Object res=chain.proceed();
+    if(ffSm!=null&&fSdeCls!=null&&ffSdeId!=null&&fmGetCurStyleLvl!=null&&fmSetB2!=null&&fp1Key!=null)try{
+     Object self=chain.getThisObject();
+     Object sm=ffSm.get(self);
+     if(sm==null)return res;
+     Object camId=sm.getClass().getMethod("getCurrentCameraId").invoke(sm);
+     if(camId==null||Boolean.TRUE.equals(camId.getClass().getMethod("isFront").invoke(camId)))return res;
+     Object modIdObj=sm.getClass().getMethod("getCurrentModuleId").invoke(sm);
+     Object modId=modIdObj!=null?modIdObj.getClass().getMethod("getModuleId").invoke(modIdObj):null;
+     if(!(modId instanceof String)||!styleMode((String)modId))return res;
+     Object pref=sm.getClass().getMethod("findCameraPreferenceFromKey",String.class).invoke(sm,"pref_custom_style_key");
+     Object entity=pref!=null?pref.getClass().getMethod("getCurrentData").invoke(pref):null;
+     if(entity==null||!fSdeCls.isInstance(entity))return res;
+     Object idObj=ffSdeId.get(entity);
+     if(!(idObj instanceof String))return res;
+     int fv=styleSynthFilterValue((String)idObj);
+     if(fv<=0)return res;
+     int cur=(Integer)fmGetCurStyleLvl.invoke(entity);
+     if(cur<=0)cur=styleSynthDefaultLevel((String)idObj);
+     float lvl=cur/100.0f;
+     fmSetB2.invoke(chain.getArg(0),fp1Key,wmhCtor.newInstance(fv,lvl,0));
+     if(diag)record("STYLE_FIX mode="+modId+" id="+idObj+" type="+fv+" int="+lvl);
+    }catch(Throwable t){event("STYLE_FIX_FAIL "+t.getClass().getSimpleName()+" "+t.getMessage());}
+    return res;
    });
    deoptimize(mCap);
-   event("REGISTER FilterAddition.configCaptureParam clear");
+   event("REGISTER FilterAddition.configCaptureParam");
   });
   boolean found=false;
   for(Method m:cmd.getDeclaredMethods()){

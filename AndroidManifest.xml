@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.pd2547.x500" android:versionCode="20" android:versionName="0.5.2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.pd2547.x500" android:versionCode="21" android:versionName="0.5.3">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <queries><package android:name="com.android.camera"/><package android:name="com.vivo.gallery"/></queries>
  <application android:allowBackup="false" android:label="X300 系列 · X500" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
