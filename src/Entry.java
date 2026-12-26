@@ -184,8 +184,43 @@ public final class Entry extends XposedModule {
   });
   event("REGISTER photo basic deopt="+deoptimize(reset));
   attempt("basic category",()->{
-   Method m=type(CAM+".featureconfig.configuration.database.FilterDataBase").getDeclaredMethod("getStyleBasicVersionList");
+   Class<?> fdb=type(CAM+".featureconfig.configuration.database.FilterDataBase");
+   Method m=fdb.getDeclaredMethod("getStyleBasicVersionList");
    after(m,p->{if(p.getResult() instanceof List)p.setResult(withBasicCategory((List<?>)p.getResult()));});
+   deoptimize(m);
+   try{
+    Method mp=fdb.getDeclaredMethod("isPersonalizedFilter",String.class);
+    after(mp,p->{if(isTrackedStyle(p.args[0]))p.setResult(Boolean.FALSE);});
+    deoptimize(mp);
+   }catch(Throwable t){event("UNAVAILABLE isPersonalizedFilter "+t.getClass().getSimpleName());}
+   for(String name:new String[]{"FILTER_COLOR_SET","FILTER_COLOR_SET_X300","FILTER_COLOR_SET_V5","FILTER_COLOR_SET_V6"}){
+    try{
+     Field f=fdb.getDeclaredField(name);
+     f.setAccessible(true);
+     Object cur=f.get(null);
+     if(cur instanceof List)f.set(null,withBasicCategory((List<?>)cur));
+    }catch(Throwable ignored){}
+   }
+  });
+  attempt("highres filter preserve",()->{
+   Class<?> frsCls=type(CAM+".setting.rule.states.FilterRuleState");
+   Method mHighRes=frsCls.getDeclaredMethod("isPhotoHighResolutionColorFilter");
+   mHighRes.setAccessible(true);
+   Method mChange=frsCls.getDeclaredMethod("changeState",String.class,int.class,boolean.class,boolean.class);
+   Field fPref=findField(frsCls,"mPreference");
+   Method mGetVal=type(CAM+".setting.preference.ListPreference").getMethod("getValue");
+   after(mHighRes,p->{
+    if(Boolean.TRUE.equals(p.getResult()))return;
+    Object prefObj=fPref.get(p.thisObject);
+    if(prefObj==null)return;
+    Object val=mGetVal.invoke(prefObj);
+    if(BASIC.contains(val)){
+     p.setResult(Boolean.TRUE);
+     if(diag)event("HIT highres preserve "+val);
+    }
+   });
+   boolean d1=deoptimize(mHighRes),d2=deoptimize(mChange);
+   event("REGISTER highres filter preserve deopt="+d1+"/"+d2);
   });
   if(diag){
    attempt("filter ui diag",()->{
