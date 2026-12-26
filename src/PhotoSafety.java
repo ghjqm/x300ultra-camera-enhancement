@@ -10,13 +10,17 @@ final class PhotoSafety {
  private static final long TTL = 60000L;
  private final Map<Long, Filter> pending = new HashMap<>();
  private final Map<Long, Long> claimed = new HashMap<>();
- private boolean busy;
+ private final java.util.concurrent.locks.ReentrantLock processing =
+     new java.util.concurrent.locks.ReentrantLock(true);
 
  static final class Filter {
   final int type;
   final float intensity;
   final long time;
-  Filter(int type, float intensity, long time) {
+  final String source;
+  Filter(int type, float intensity, long time) { this(type,intensity,time,"REQUEST"); }
+  Filter(int type, float intensity, long time, String source) {
+   this.source = source;
    this.type = type;
    this.intensity = intensity;
    this.time = time;
@@ -30,7 +34,7 @@ final class PhotoSafety {
    if (fields.length < 4) continue;
    String event = fields[3];
    switch (event) {
-    case "LUT_SAVE": case "LUT_SKIP": case "LUT_FAIL": case "CRASH":
+    case "FINAL_CMD": case "VID_THROW": case "LUT_SAVE": case "LUT_SKIP": case "LUT_FAIL": case "CRASH":
     case "PAP_ADD": case "PAP_SAVE": case "PAP_FAIL": case "PAP_CB":
     case "CAPTURE": case "REGISTER": case "UNAVAILABLE": case "HIT":
     case "STYLE_FIX": case "HUM_FIX": case "VID_FILM_LUT":
@@ -57,10 +61,30 @@ final class PhotoSafety {
   expire(now);
   if (id <= 0 || claimed.containsKey(id)) return;
   if (f == null) pending.remove(id);
-  else if (pending.size() < 128) pending.put(id, f);
+  else if (pending.containsKey(id) || pending.size() < 128) pending.put(id, f);
+ }
+ synchronized String pendingSource(long id) {
+  Filter f=pending.get(id);
+  return f==null?"none":f.source;
+ }
+ synchronized void rememberRequest(long id, Filter request, long now) {
+  expire(now);
+  if(id<=0 || request==null || claimed.containsKey(id))return;
+  Filter cmd=pending.get(id);
+  if(cmd!=null && (cmd.type!=request.type || Float.compare(cmd.intensity,request.intensity)!=0)){
+   pending.remove(id);
+   claimed.put(id,now);
+   return;
+  }
+  remember(id,request,now);
  }
  // Both storage callbacks must claim the same capture before any decoding.
- synchronized Filter acquire(long id, Filter direct, long now) {
+ Filter acquire(long id, Filter direct, long now) {
+  Filter f = claim(id,direct,now);
+  if (f != null) processing.lock();
+  return f;
+ }
+ private synchronized Filter claim(long id, Filter direct, long now) {
   expire(now);
   Filter f = pending.remove(id);
   if (id <= 0 || claimed.containsKey(id) || claimed.size() >= 256) return null;
@@ -73,11 +97,9 @@ final class PhotoSafety {
   }
   if (f == null || now < f.time || now - f.time >= TTL) return null;
   claimed.put(id, now);
-  if (busy) return null;
-  busy = true;
   return f;
  }
- synchronized void release() { busy = false; }
+ void release() { processing.unlock(); }
 
  static byte[] read(Path path) throws IOException {
   BasicFileAttributes a = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -103,7 +125,12 @@ final class PhotoSafety {
    return in.read() == -1;
   }
  }
+ interface Move { void run(Path from, Path to) throws IOException; }
  static boolean replace(Path path, byte[] orig, byte[] out) throws IOException {
+  return replace(path,orig,out,(from,to)->Files.move(from,to,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING),
+    (from,to)->Files.move(from,to,StandardCopyOption.REPLACE_EXISTING));
+ }
+ static boolean replace(Path path, byte[] orig, byte[] out, Move atomic, Move rename) throws IOException {
   int a = JpegSplice.findPrimaryEnd(orig), b = JpegSplice.findPrimaryEnd(out);
   if (a < 0 || b < 0 || !Arrays.equals(orig,a,orig.length,out,b,out.length)) return false;
   Path tmp = Files.createTempFile(path.getParent(), ".x300-", ".tmp");
@@ -113,7 +140,13 @@ final class PhotoSafety {
     stream.getFD().sync();
    }
    if (!same(tmp,out) || !same(path,orig)) return false;
-   Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+   try {
+    atomic.run(tmp,path);
+   } catch (AtomicMoveNotSupportedException unsupported) {
+    // Use same-directory rename on Android. Never truncate the original via a Uri.
+    if (!same(tmp,out) || !same(path,orig)) return false;
+    rename.run(tmp,path);
+   }
    return true;
   } finally {
    Files.deleteIfExists(tmp);

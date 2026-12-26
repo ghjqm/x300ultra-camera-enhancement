@@ -40,4 +40,4 @@ with tempfile.TemporaryDirectory() as tmp:
  signer=[java/'java.exe','-jar',tools/'lib/apksigner.jar']
  run(*signer,'sign','--ks',key,'--ks-pass','file:'+str(pw),'--out',t/'signed.apk',t/'aligned.apk')
  run(*signer,'verify','--verbose',t/'signed.apk')
- shutil.copy2(t/'signed.apk',release/'X300UltraX500Pro-0.5.11.apk')
+ shutil.copy2(t/'signed.apk',release/'X300UltraX500Pro-0.5.15.apk')

@@ -18,7 +18,14 @@ final class DexLocator {
   "PhotoSavingRequest.java",
   "ThumbnailSavingRequest.java",
   "UFSThumbnailSavingRequest.java",
-  "PhotoBaseContext.java"
+  "PhotoBaseContext.java",
+  "ColorFilterTypeInfo.java",
+  "ColorFilterTypeInfoFactory.java",
+  "PreviewRenderRequestBuilder.java",
+  "RenderEngineCore.java",
+  "StateRecordingCapturing_VideoBase.java",
+  "StateRecording_VideoBase.java",
+  "VMediaRecorderEncoder.java"
  };
 
  private DexLocator(){}

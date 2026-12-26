@@ -39,8 +39,7 @@ final class LutMath {
  }
 
  static boolean needsPhotoOverlay(int filterType, int camVer) {
-  // 201 is delivered to the native pipeline. Never layer a second LUT over it.
-  return filterType != 201 && assetForFilter(filterType,camVer) != null;
+  return assetForFilter(filterType,camVer) != null;
  }
 
  static void applyPixels(int[] pixels, int offset, int count, int[] lut, float intensity) {

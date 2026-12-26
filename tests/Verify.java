@@ -248,8 +248,43 @@ public class Verify {
   verifyLutMath(args[0]);
   verifyJpegSplice();
   verifyPhotoSafety();
+  verifyMtkVideoRoute();
   if(args.length>=3)verifyVideoLut(args[0],args[2]);
   System.out.println("PASS "+n+" checks");
+ }
+
+ static void verifyMtkVideoRoute(){
+  test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM),"route init");
+  MtkVideoRoute.enter(MtkVideoRoute.VIDEO_STYLE|MtkVideoRoute.RULE);
+  try{
+   test(MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&MtkVideoRoute.hides(MtkVideoRoute.RULE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM),"route enter");
+   MtkVideoRoute.enter(MtkVideoRoute.WHOLE_RUN|MtkVideoRoute.MERGE_FILM);
+   try{
+    test(MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN)&&MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM),"route nested");
+    MtkVideoRoute.suspend();
+    try{
+     test(MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN)&&!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM)&&!MtkVideoRoute.hides(MtkVideoRoute.RULE),"route suspend keeps whole_run");
+     MtkVideoRoute.outside();
+     try{
+      test(!MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN)&&!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE),"route outside clears all");
+     }finally{
+      MtkVideoRoute.leave();
+     }
+     test(MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN)&&!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE),"route after outside");
+    }finally{
+     MtkVideoRoute.leave();
+    }
+    test(MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM)&&MtkVideoRoute.hides(MtkVideoRoute.RULE),"route after suspend");
+   }finally{
+    MtkVideoRoute.leave();
+   }
+   test(MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM)&&!MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN),"route after nested");
+  }finally{
+   MtkVideoRoute.leave();
+  }
+  test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM)&&!MtkVideoRoute.hides(MtkVideoRoute.RULE)&&!MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN),"route clean");
+  MtkVideoRoute.leave();
+  test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE),"route extra leave safe");
  }
 
  static void verifyCompatAndDex(String cam51,String gal,String cam55,String cam62,String proGal)throws Exception{
@@ -343,6 +378,18 @@ public class Verify {
   test((CAM+".storage_ext.photo.request.g").equals(m.get("ThumbnailSavingRequest.java")),label+" ThumbnailSavingRequest");
   test((CAM+".storage_ext.photo.request.h").equals(m.get("UFSThumbnailSavingRequest.java")),label+" UFSThumbnailSavingRequest");
   test((CAM+".module.photobase.x0").equals(m.get("PhotoBaseContext.java")),label+" PhotoBaseContext");
+  for(String sf:new String[]{"ColorFilterTypeInfo.java","ColorFilterTypeInfoFactory.java","PreviewRenderRequestBuilder.java","RenderEngineCore.java","StateRecordingCapturing_VideoBase.java","StateRecording_VideoBase.java","VMediaRecorderEncoder.java"}){
+   test(m.get(sf)!=null&&!m.get(sf).isEmpty(),label+" "+sf);
+  }
+  if(isPro){
+   test("w7.a".equals(m.get("ColorFilterTypeInfo.java")),label+" ColorFilterTypeInfo");
+   test("w7.c".equals(m.get("ColorFilterTypeInfoFactory.java")),label+" ColorFilterTypeInfoFactory");
+   test("o7.v".equals(m.get("PreviewRenderRequestBuilder.java")),label+" PreviewRenderRequestBuilder");
+   test("l7.l".equals(m.get("RenderEngineCore.java")),label+" RenderEngineCore");
+   test("y9.b0".equals(m.get("StateRecordingCapturing_VideoBase.java")),label+" StateRecordingCapturing_VideoBase");
+   test("y9.r0".equals(m.get("StateRecording_VideoBase.java")),label+" StateRecording_VideoBase");
+   test("z8.f0".equals(m.get("VMediaRecorderEncoder.java")),label+" VMediaRecorderEncoder");
+  }
  }
  static void verifyStd65(String cam51,String gal,String cam55,String cam62,String cam65,String gal13)throws Exception{
   ApkMeta mc=readApkMeta(cam65),mg=readApkMeta(gal13);
@@ -506,7 +553,10 @@ public class Verify {
   for(int skip:new int[]{5207,5219,2235,159,0,-1})test(LutMath.assetForFilter(skip,55)==null,"ota55 native/null "+skip);
   for(int id:new int[]{200,201,202,235,5207,5219,2235})test(LutMath.assetForFilter(id,51)!=null,"cam51 asset "+id);
   for(int skip:new int[]{159,0,-1})test(LutMath.assetForFilter(skip)==null,"asset null "+skip);
-  test(!LutMath.needsPhotoOverlay(201,51),"native muted only");
+  for(int ver:new int[]{51,55,62,65}){
+   for(int id:new int[]{200,201,202,235})test(LutMath.needsPhotoOverlay(id,ver),"overlay "+ver+" "+id);
+   for(int id:new int[]{5207,5219,2235})test(LutMath.needsPhotoOverlay(id,ver)==(ver==51||ver==62),"OTA "+ver+" "+id);
+  }
   for(int id:new int[]{200,202,235,159,5207,5219,2235,0,-1})test(LutMath.needsPhotoOverlay(id,51)==(LutMath.assetForFilter(id,51)!=null),"overlay available "+id);
 
   int[] idLut=new int[32768];
@@ -574,12 +624,38 @@ public class Verify {
  static void verifyPhotoSafety()throws Exception{
   PhotoSafety state=new PhotoSafety();
   PhotoSafety.Filter a=new PhotoSafety.Filter(201,.5f,1),b=new PhotoSafety.Filter(200,.7f,2);
+  PhotoSafety.Filter cmd=new PhotoSafety.Filter(235,.7f,1,"CMD");
+  state.remember(88,cmd,1);
+  state.rememberRequest(88,null,2);
+  test(state.acquire(89,null,2)==null,"no cross-shot fallback");
+  test(state.acquire(88,null,2)==cmd,"CMD fallback without request");
+  state.release();
+  state.remember(90,cmd,1);
+  state.rememberRequest(90,a,2);
+  test(state.acquire(90,a,2)==null,"PAP conflict cannot override CMD");
+  state.remember(91,cmd,1);
+  state.remember(91,null,2);
+  test(state.acquire(91,null,2)==null,"disabled clears CMD");
   state.remember(11,a,1);
   state.remember(12,b,2);
   test(state.acquire(13,null,3)==null,"unknown capture");
   test(state.acquire(12,null,4)==b,"out of order B");
-  test(state.acquire(14,a,5)==null,"concurrent capture");
-  state.release();
+  java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(1);
+  java.util.concurrent.FutureTask<Boolean> burst=new java.util.concurrent.FutureTask<>(()->{
+   started.countDown();
+   PhotoSafety.Filter f=state.acquire(14,a,5);
+   try{return f==a;}finally{if(f!=null)state.release();}
+  });
+  Thread worker=new Thread(burst);
+  worker.setDaemon(true);
+  worker.start();
+  try{
+   started.await();
+   try{burst.get(100,java.util.concurrent.TimeUnit.MILLISECONDS);test(false,"burst skipped or overlapped");}
+   catch(java.util.concurrent.TimeoutException expected){test(true,"burst queued");}
+  }finally{state.release();}
+  test(burst.get(3,java.util.concurrent.TimeUnit.SECONDS),"burst processed");
+  test(state.acquire(14,a,6)==null,"burst duplicate");
   test(state.acquire(11,null,6)==a,"out of order A");
   state.release();
   test(state.acquire(11,b,7)==null,"PAP then write");
@@ -611,6 +687,17 @@ public class Verify {
    test(PhotoSafety.replace(file,first,next),"atomic replacement");
    test(!PhotoSafety.replace(file,first,first),"stale callback");
    test(Arrays.equals(next,PhotoSafety.read(file)),"kept newer bytes");
+   PhotoSafety.Move unsupported=(from,to)->{throw new java.nio.file.AtomicMoveNotSupportedException("a","b","test");};
+   try{
+    PhotoSafety.replace(file,next,first,unsupported,(from,to)->{throw new java.io.IOException("denied");});
+    test(false,"rename failure expected");
+   }catch(java.io.IOException expected){test(Arrays.equals(next,PhotoSafety.read(file)),"failed fallback kept original");}
+   test(PhotoSafety.replace(file,next,first,unsupported,(from,to)->java.nio.file.Files.move(from,to,java.nio.file.StandardCopyOption.REPLACE_EXISTING)),"rename fallback");
+   test(Arrays.equals(first,PhotoSafety.read(file)),"fallback bytes");
+   test(!PhotoSafety.replace(file,first,next,(from,to)->{
+    java.nio.file.Files.write(to,next);
+    unsupported.run(from,to);
+   },(from,to)->{throw new AssertionError("stale target");}),"fallback rechecks original");
   }finally{java.nio.file.Files.deleteIfExists(file);java.nio.file.Files.deleteIfExists(dir);}
  }
  static void verifyJpegSplice()throws Exception{

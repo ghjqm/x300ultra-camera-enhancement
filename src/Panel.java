@@ -218,12 +218,12 @@ public final class Panel extends Activity {
   note(c,"02   保存与生效","预设只改变当前选择。保存后，请在系统应用信息中强行停止对应应用，再重新打开。");
   note(c,"03   试拍与隐私","正式拍摄前请检查成片和录像回放。坐标水印会显示拍摄位置，分享前请留意。");
   note(c,"04   异常恢复","如遇黑屏或卡顿，请选“全部关闭”并保存，或在 LSPosed 停用模块，再强行停止并重开相机或相册。");
-  feature(body,4,"诊断日志","记录模块加载、拍摄与闪退堆栈。切换后自动保存。开启和关闭都需强行停止并重开对应应用。","已关闭 · 重开应用生效","LOG");
+  feature(body,4,"诊断日志","开启后将机型、拍摄参数与异常堆栈写入下载目录和 LSPosed 日志。切换后自动保存。开启和关闭都需强行停止并重开对应应用。","已关闭 · 重开应用生效","LOG");
   diagActions(body);
  }
  private void diagActions(LinearLayout body){
   LinearLayout c=card(body,CARD);
-  line(c,"日志保存在相机或相册的专属目录 files/x300u-log.txt。可导入日志副本，导出时仅含事件摘要。",12,DIM,false,0).setLineSpacing(dp(3),1);
+  line(c,"从 Download/X300CameraPro 选择 camera-log.txt 或 gallery-log.txt。导入后报告含日志原文，分享前请检查隐私信息。专属目录仍保留副本。",12,DIM,false,0).setLineSpacing(dp(3),1);
   LinearLayout row=box(false);add(c,row,10);
   LinearLayout btnExp=box(false);btnExp.setGravity(Gravity.CENTER);btnExp.setMinimumHeight(dp(44));pad(btnExp,10,8);
   btnExp.setBackground(round(WHITE,22,0,0));
@@ -266,7 +266,7 @@ public final class Panel extends Activity {
   if(req==REQ_PICK_LOG&&res==RESULT_OK&&data!=null&&data.getData()!=null){
    android.net.Uri uri=data.getData();
    try(java.io.InputStream in=getContentResolver().openInputStream(uri)){
-    String content=readStreamTail(in,32768);
+    String content=readStreamTail(in,524288);
     if(content!=null){
      pickedLogContent=content;
      Toast.makeText(this,"已导入，请点击导出或复制诊断信息",Toast.LENGTH_SHORT).show();
@@ -289,6 +289,8 @@ public final class Panel extends Activity {
   sb.append("X300 系列相机增强诊断报告\n");
   sb.append("生成时间: ").append(ts).append('\n');
   sb.append("模块版本: ").append(version(MOD)).append(" (").append(versionCodeOf(MOD)).append(")\n");
+  sb.append("手机型号: ").append(Build.MODEL).append(" / ").append(Build.DEVICE).append('\n');
+  sb.append("系统版本: ").append(Build.DISPLAY).append('\n');
   sb.append("适配模式: ").append(normalizeDevicePref(savedDev)).append('\n');
   sb.append("相机版本: ").append(version(CAM)).append(" (").append(versionCodeOf(CAM)).append(") match=").append(levelLabel(checkLevel(CAM))).append(" scope=").append(camScope).append('\n');
   sb.append("相册版本: ").append(version(GAL)).append(" (").append(versionCodeOf(GAL)).append(") match=").append(levelLabel(checkLevel(GAL))).append(" scope=").append(galScope).append('\n');
@@ -296,7 +298,7 @@ public final class Panel extends Activity {
     .append(" draft=").append(Integer.toBinaryString(64|draft).substring(1))
     .append(" diag=").append((saved&16)!=0).append('\n');
   sb.append("LSPosed: ").append(store!=null?"connected":"disconnected").append('\n');
-  if(pickedLogContent!=null)sb.append("\n事件摘要\n").append(PhotoSafety.summary(pickedLogContent));
+  if(pickedLogContent!=null)sb.append("\n事件摘要\n").append(PhotoSafety.summary(pickedLogContent)).append("\n导入日志原文\n").append(pickedLogContent);
   else sb.append("未导入日志副本，仅含配置与版本。\n");
   return sb.toString();
  }
@@ -310,7 +312,7 @@ public final class Panel extends Activity {
    android.net.Uri uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
    if(uri!=null){
     try(java.io.OutputStream os=getContentResolver().openOutputStream(uri,"wt")){
-     if(os!=null){os.write(content.getBytes("UTF-8"));os.flush();}
+     if(os==null)throw new java.io.IOException("Downloads unavailable");os.write(content.getBytes("UTF-8"));os.flush();
     }
     return "Download/X300CameraPro/"+name;
    }
@@ -398,11 +400,11 @@ public final class Panel extends Activity {
   note(c,"03   保存后未重开或未勾作用域","修改开关或切换机型并保存后，必须在系统应用信息中「强行停止」对应应用再重开；同时需确保 LSPosed 已启用模块并勾选相机和相册。");
   note(c,"04   临时 Root 重启后失效","使用临时 Root 运行 LSPosed 时，手机重启会清除临时环境导致模块暂停工作；重新激活后强行停止并重开相机或相册即可恢复。");
   note(c,"05   特殊拍摄模式与慢拍限制","前置镜头、夜景/专业及超高像素模式不走后置基础风格列表；缺少拍摄参数、内存不足、并发处理或超过 5200 万像素时，模块会跳过 JPEG 套色。");
-  note(c,"06   录像电影风格的机型差异","X300 / X300 Pro 等机型缺少部分原厂录像色表目录，录像风格依赖底层 HAL 对共享内存 3D LUT 的支持；如遇预览卡顿、黑屏或无色彩变化，请在「录像」页关闭该项并重开相机。");
+  note(c,"06   录像电影风格的机型差异","X300 Ultra 走高通底层共享内存 3D LUT 管线；X300 / X300 Pro（MTK6993）走应用层实时预览 + GPU 录像上色并补齐电影边框水印（4K/1080p SDR 30/60fps）。杜比视界、HDR10+、Log、双景及高于 60fps 下会自动保持原厂色彩，避免灰片或色彩失效。");
 
   c=card(body,CARD);
   line(c,"问题反馈",19,WHITE,true,0);
-  line(c,"如遇到成片回落、闪退或新版本未适配，请先在「总览」开启「诊断日志」（切换即保存，重开对应应用生效），强行停止并重开相机复现一次，再点击下方按钮导出或选择日志文件前往 GitHub 提交 Issue。",14,DIM,false,8).setLineSpacing(dp(4),1);
+  line(c,"如遇到成片回落、闪退或新版本未适配，请先在「总览」开启「诊断日志」（切换即保存，重开对应应用生效），重开相机复现一次，再从下载目录导入日志并导出报告。",14,DIM,false,8).setLineSpacing(dp(4),1);
   diagActions(body);
  }
  private void buildPage(FrameLayout root,int i){
@@ -415,9 +417,9 @@ public final class Panel extends Activity {
    feature(body,2,"拍照 / 人文 / 风光 / 人像风格","在后置拍照、人文、风光与人像模式中补齐 X500 基础色彩风格（暖光、冷影、晴天、经典电影、当代电影、柔灰、浓彩，人文含人文银盐）。","后置四模式   ·   基础","X500");
    feature(body,3,"坐标无框水印","在原厂相机的水印菜单中加入坐标无框模板。开启后，请到相机内选择模板。","照片水印   ·   位置","无框");
   }else if(i==2){
-   feature(body,5,"X500 电影风格","为后置录像加入 6 款电影风格，以及暖光、冷影两款色表。","后置录像   ·   SDR / 杜比 HDR","8 款");
+   feature(body,5,"X500 电影风格","为后置录像加入 6 款电影风格，以及暖光、冷影两款色表。Ultra 走底层 LUT；X300 / Pro 走应用层 GPU 上色（4K/1080p SDR 30/60fps），杜比视界/HDR10+/Log/>60fps 保持原厂色彩。","后置录像   ·   分轨渲染","8 款");
    LinearLayout c=card(body,CARD);line(c,"录制前检查",17,WHITE,true,0);
-   line(c,"先录制一段短片，回放检查色彩和流畅度。如切换风格后预览卡住，请关闭本项并保存，再强行停止并重开相机。",14,DIM,false,9);
+   line(c,"先录制一段短片，回放检查色彩和流畅度。X300 / Pro 切换至基础滤镜或杜比视界会自动回落原厂路径；如预览异常，请关闭本项并保存，再强行停止并重开相机。",14,DIM,false,9);
   }else{
    feature(body,0,"全量 bit 风格","在原厂相册编辑器中加入 X500 系列色彩预设，供拍摄后再次调色。","相册编辑   ·   色彩","X500");
    feature(body,1,"晴天风格","在相册中编辑照片时，可单独选择晴天滤镜并调整效果。","相册编辑   ·   滤镜","晴天");
