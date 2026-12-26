@@ -249,8 +249,76 @@ public class Verify {
   verifyJpegSplice();
   verifyPhotoSafety();
   verifyMtkVideoRoute();
+  verifyMtkHlgLut(args.length>=7?args[6]:(args.length>=5?args[4]:args[0]));
   if(args.length>=3)verifyVideoLut(args[0],args[2]);
   System.out.println("PASS "+n+" checks");
+ }
+
+ static void verifyMtkHlgLut(String camApk)throws Exception{
+  test(MtkHlgLut.bakeHlgStrip(null)==null&&MtkHlgLut.bakeHlgStrip(new int[10])==null,"hlg null/bad len");
+  for(int i=0;i<=100;i++){
+   double v=i/100.0;
+   double eh=Math.abs(MtkHlgLut.linearToHlg(MtkHlgLut.hlgToLinear(v))-v);
+   double es=Math.abs(MtkHlgLut.linearToSrgb(MtkHlgLut.srgbToLinear(v))-v);
+   test(eh<1e-5&&es<1e-5,"oetf round-trip v="+v+" eh="+eh+" es="+es);
+  }
+  int[] id=new int[1024*32];
+  for(int g=0;g<32;g++){
+   int gv=Math.round(g*255f/31f);
+   for(int b=0;b<32;b++){
+    int bv=Math.round(b*255f/31f);
+    for(int r=0;r<32;r++){
+     int rv=Math.round(r*255f/31f);
+     id[(g<<10)+(b<<5)+r]=0xFF000000|(rv<<16)|(gv<<8)|bv;
+    }
+   }
+  }
+  int[] idBaked=MtkHlgLut.bakeHlgStrip(id);
+  test(idBaked!=null&&idBaked.length==1024*32,"hlg identity size");
+  int maxErr=0,withinOne=0;
+  long sumErr=0;
+  for(int i=0;i<id.length;i++){
+   int pxErr=0;
+   for(int s=16;s>=0;s-=8){
+    int err=Math.abs(((idBaked[i]>>>s)&255)-((id[i]>>>s)&255));
+    sumErr+=err;
+    if(err>pxErr)pxErr=err;
+    if(err>maxErr)maxErr=err;
+   }
+   if(pxErr<=1)withinOne++;
+  }
+  double avgErr=sumErr/(double)(id.length*3);
+  test(maxErr<=12,"hlg identity maxErr="+maxErr);
+  test(withinOne>=31500,"hlg identity withinOne="+withinOne);
+  test(avgErr<0.25,"hlg identity avgErr="+avgErr);
+  double[] rgb=new double[3];
+  double[][] probes={{0.0,0.0,0.0},{0.25,0.25,0.25},{0.5,0.5,0.5},{0.75,0.75,0.75},{0.85,0.85,0.85},{0.95,0.95,0.95},{0.8,0.1,0.05}};
+  for(int i=0;i<probes.length;i++){
+   double[] p=probes[i];
+   MtkHlgLut.transformHlgRgb(id,p[0],p[1],p[2],rgb);
+   double e=Math.max(Math.abs(rgb[0]-p[0]),Math.max(Math.abs(rgb[1]-p[1]),Math.abs(rgb[2]-p[2])));
+   double tol=i==probes.length-1?0.005:0.002;
+   test(e<tol,"hlg continuous err="+e+" for "+Arrays.toString(p));
+  }
+  try(ZipFile z=new ZipFile(camApk)){
+   ZipEntry e=z.getEntry("assets/movielut/new_movie_lut_sunny_day.png");
+   test(e!=null,"hlg sunny asset exists");
+   BufferedImage img;
+   try(InputStream in=z.getInputStream(e)){img=ImageIO.read(in);}
+   test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"hlg sunny dims");
+   int[] px=new int[1024*32];
+   img.getRGB(0,0,1024,32,px,0,1024);
+   int[] baked=MtkHlgLut.bakeHlgStrip(px);
+   test(baked!=null&&baked.length==1024*32,"hlg sunny baked size");
+   int blk=baked[0];
+   test(((blk>>>16)&255)<10&&((blk>>>8)&255)<10&&(blk&255)<10,"hlg sunny black");
+   MtkHlgLut.transformHlgRgb(px,0.75,0.75,0.75,rgb);
+   test(rgb[0]>0.68&&rgb[0]<0.82&&rgb[1]>0.68&&rgb[1]<0.82,"hlg sunny diffuse white "+Arrays.toString(rgb));
+   MtkHlgLut.transformHlgRgb(px,0.95,0.95,0.95,rgb);
+   test(rgb[0]>0.90&&rgb[1]>0.90&&rgb[2]>0.90,"hlg sunny highlight headroom "+Arrays.toString(rgb));
+   MtkHlgLut.transformHlgRgb(px,0.50,0.50,0.50,rgb);
+   test(rgb[1]>rgb[0],"hlg sunny green shift "+Arrays.toString(rgb));
+  }
  }
 
  static void verifyMtkVideoRoute(){
@@ -337,6 +405,7 @@ public class Verify {
   verifyDexMap("u51",cam51,false);
   verifyDexMap("u55",cam55,false);
   verifyDexMap("p62",cam62,true);
+  verifyMtkExtraAssets("cam62",cam62);
  }
  static Path writePatchedManifestApk(Path out,String srcApk,int oldVc,int newVc)throws Exception{
   byte[] manifest;
@@ -378,12 +447,13 @@ public class Verify {
   test((CAM+".storage_ext.photo.request.g").equals(m.get("ThumbnailSavingRequest.java")),label+" ThumbnailSavingRequest");
   test((CAM+".storage_ext.photo.request.h").equals(m.get("UFSThumbnailSavingRequest.java")),label+" UFSThumbnailSavingRequest");
   test((CAM+".module.photobase.x0").equals(m.get("PhotoBaseContext.java")),label+" PhotoBaseContext");
-  for(String sf:new String[]{"ColorFilterTypeInfo.java","ColorFilterTypeInfoFactory.java","PreviewRenderRequestBuilder.java","RenderEngineCore.java","StateRecordingCapturing_VideoBase.java","StateRecording_VideoBase.java","VMediaRecorderEncoder.java"}){
+  for(String sf:new String[]{"ColorFilterTypeInfo.java","ColorFilterTypeInfoFactory.java","NormalRenderRequestBuilder.java","PreviewRenderRequestBuilder.java","RenderEngineCore.java","StateRecordingCapturing_VideoBase.java","StateRecording_VideoBase.java","VMediaRecorderEncoder.java"}){
    test(m.get(sf)!=null&&!m.get(sf).isEmpty(),label+" "+sf);
   }
   if(isPro){
    test("w7.a".equals(m.get("ColorFilterTypeInfo.java")),label+" ColorFilterTypeInfo");
    test("w7.c".equals(m.get("ColorFilterTypeInfoFactory.java")),label+" ColorFilterTypeInfoFactory");
+   test("o7.t".equals(m.get("NormalRenderRequestBuilder.java")),label+" NormalRenderRequestBuilder");
    test("o7.v".equals(m.get("PreviewRenderRequestBuilder.java")),label+" PreviewRenderRequestBuilder");
    test("l7.l".equals(m.get("RenderEngineCore.java")),label+" RenderEngineCore");
    test("y9.b0".equals(m.get("StateRecordingCapturing_VideoBase.java")),label+" StateRecordingCapturing_VideoBase");
@@ -450,6 +520,27 @@ public class Verify {
    }
   }
   verifyStyleAssets("cam65",cam65);
+  verifyMtkExtraAssets("cam65",cam65);
+ }
+ static void verifyMtkExtraAssets(String label,String camApk)throws Exception{
+  String[] paths={
+   "movielut/new_filter_black_and_white.png",
+   "movielut/new_filter_stylecolor_film.png",
+   "movielut/new_filter_zeiss_nature.png",
+   "movielut/new_movie_lut_new_zeiss_nature.png",
+   "movielut/new_filter_fushi_cc.png",
+   "movielut/new_filter_ricoh_gr.png"
+  };
+  try(ZipFile z=new ZipFile(camApk)){
+   for(String p:paths){
+    ZipEntry e=z.getEntry("assets/"+p);
+    test(e!=null,label+" mtk extra asset exists "+p);
+    try(InputStream in=z.getInputStream(e)){
+     BufferedImage img=ImageIO.read(in);
+     test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,label+" mtk extra asset dims "+p);
+    }
+   }
+  }
  }
  static void verifyStyleAssets(String label,String camApk)throws Exception{
   String[] paths={

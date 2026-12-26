@@ -21,6 +21,7 @@ final class DexLocator {
   "PhotoBaseContext.java",
   "ColorFilterTypeInfo.java",
   "ColorFilterTypeInfoFactory.java",
+  "NormalRenderRequestBuilder.java",
   "PreviewRenderRequestBuilder.java",
   "RenderEngineCore.java",
   "StateRecordingCapturing_VideoBase.java",

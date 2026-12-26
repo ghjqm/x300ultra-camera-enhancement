@@ -22,6 +22,8 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import static cn.pd2547.x500.Profile.*;
 
@@ -38,6 +40,8 @@ final class MtkVideoStyle {
    "pref_video_quality_front_key_value",
    "pref_video_frame_rate_key_value");
  private static final Map<String, String> FILM_PNG;
+ private static final Map<String, String> MTK_EXTRA_PNG;
+ private static final Set<String> LOGGED_HLG_BAKE = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
  static {
   Map<String, String> m = new HashMap<>();
@@ -48,6 +52,15 @@ final class MtkVideoStyle {
   m.put("film_style_muted", "newfilter/filter_muted.png");
   m.put("film_style_vibrant", "newfilter/filter_vibrant.png");
   FILM_PNG = Collections.unmodifiableMap(m);
+
+  Map<String, String> extra = new HashMap<>();
+  extra.put("stylecolor_black_and_white", "movielut/new_filter_black_and_white.png");
+  extra.put("stylecolor_film", "movielut/new_filter_stylecolor_film.png");
+  extra.put("stylecolor_zeiss_nature", "movielut/new_filter_zeiss_nature.png");
+  extra.put("stylecolor_new_zeiss_nature", "movielut/new_movie_lut_new_zeiss_nature.png");
+  extra.put("fushi_cc", "movielut/new_filter_fushi_cc.png");
+  extra.put("ricoh_gr", "movielut/new_filter_ricoh_gr.png");
+  MTK_EXTRA_PNG = Collections.unmodifiableMap(extra);
  }
 
  private static boolean installed;
@@ -64,16 +77,18 @@ final class MtkVideoStyle {
   final String id;
   final String asset;
   final float level;
+  final boolean hdr;
 
-  Look(String id, String asset, float level) {
+  Look(String id, String asset, float level, boolean hdr) {
    this.id = id;
    this.asset = asset;
    this.level = level;
+   this.hdr = hdr;
   }
 
   @Override
   public String toString() {
-   return id + "@" + Math.round(level * 100f) + " " + asset;
+   return id + "@" + Math.round(level * 100f) + " " + asset + (hdr ? " [HLG]" : "");
   }
  }
 
@@ -86,7 +101,9 @@ final class MtkVideoStyle {
  static String assetOf(String id) {
   if (id == null) return null;
   String film = FILM_PNG.get(id);
-  return film != null ? film : VideoLut.basePngAsset(id);
+  if (film != null) return film;
+  String base = VideoLut.basePngAsset(id);
+  return base != null ? base : MTK_EXTRA_PNG.get(id);
  }
 
  static boolean driverLook(String id) {
@@ -554,6 +571,26 @@ final class MtkVideoStyle {
   }
  }
 
+ private static Context resolveContext(Entry mod) {
+  Context ctx = mod.appCtx;
+  if (ctx != null) return ctx;
+  try {
+   Class<?> holder = mod.type(CAM_P + "globalclass.AndroidContext");
+   return (Context) holder.getMethod("get").invoke(holder.getMethod("instance").invoke(null));
+  } catch (Throwable ignored) {
+   return null;
+  }
+ }
+
+ private static String previewPath(Entry mod, Look look) {
+  if (!look.hdr) return look.asset;
+  String baked = MtkLookPainter.bakedHlgPreviewPath(resolveContext(mod), look.asset);
+  if (mod.diag && LOGGED_HLG_BAKE.add(look.asset)) {
+   mod.event("MTK_LOOK hlg preview " + look.asset + " baked=" + (baked != null));
+  }
+  return baked != null ? baked : look.asset;
+ }
+
  private static Look current(Entry mod, Object settings) {
   if (settings == null) return null;
   MtkVideoRoute.suspend();
@@ -564,10 +601,12 @@ final class MtkVideoStyle {
    String asset = assetOf(id);
    if (asset == null) return null;
    Object depend = call(settings, "getDependManager");
+   boolean dolby = false;
    if (depend != null) {
-    for (String flag : new String[]{"isDolbyHdrOpen", "isHdrTenPlusOpen", "isVideoLogModeOn", "isVideoDoubleVisionOn"}) {
+    for (String flag : new String[]{"isHdrTenPlusOpen", "isVideoLogModeOn", "isVideoDoubleVisionOn"}) {
      if (Boolean.TRUE.equals(call(depend, flag))) return null;
     }
+    dolby = Boolean.TRUE.equals(call(depend, "isDolbyHdrOpen"));
    }
    if (framesPerSecond(settings) > FASTEST) return null;
    Object pref = call(settings, "findCameraPreferenceFromKey", KEY);
@@ -580,7 +619,7 @@ final class MtkVideoStyle {
    if (level <= 0 && (id.startsWith("film_style_") || "5207".equals(id) || "5219".equals(id))) {
     level = 100;
    }
-   return new Look(id, asset, Math.max(0, Math.min(100, level)) / 100f);
+   return new Look(id, asset, Math.max(0, Math.min(100, level)) / 100f, dolby);
   } catch (Throwable t) {
    if (mod.diag) mod.record("MTK_LOOK read fail " + t.getClass().getSimpleName());
    return null;
@@ -597,7 +636,7 @@ final class MtkVideoStyle {
   Look before = now;
   now = look;
   if (look != null) {
-   ask.invoke(render, request, new Object[]{PREFIX + look.asset, look.level});
+   ask.invoke(render, request, new Object[]{PREFIX + previewPath(mod, look), look.level});
   } else if (onScreen && video) {
    ask.invoke(render, request, new Object[]{"0", 0f});
   }
@@ -676,6 +715,8 @@ final class MtkVideoStyle {
   mod.deoptMethod(param);
 
   keepOnPreview(mod, requests);
+  attempt(mod, "dolby preview lut", () -> enableDolbyPreviewLut(mod));
+  attempt(mod, "video tone adjuster", () -> enableVideoToneAdjusterPreview(mod));
 
   Class<?> listCls = mod.type(CAM_P + "setting.api.PreferenceList");
   Method has = listCls.getMethod("isSupport", String.class);
@@ -691,7 +732,7 @@ final class MtkVideoStyle {
    try {
     Object prefList = chain.getArg(0);
     boolean ours = false;
-    for (String k : new String[]{KEY, "pref_camera_movie_lut_intensities_key", "pref_movie_lut_film_mode"}) {
+    for (String k : new String[]{KEY, "pref_camera_movie_lut_intensities_key", "pref_movie_lut_film_mode", "pref_video_dolby_hdr", "pref_lut_dolby_state_key"}) {
      if (Boolean.TRUE.equals(has.invoke(prefList, k))) {
       ours = true;
       break;
@@ -719,6 +760,7 @@ final class MtkVideoStyle {
     requests.getField("PREVIEW_FILTER_RENDER_REQUEST").get(null));
   coloured.put(requests.getField("PREVIEW_EFFECT_ADJUSTER_RENDER_REQUEST").get(null),
     requests.getField("PREVIEW_EFFECT_ALL_RENDER_REQUEST").get(null));
+  final Object reqAll = requests.getField("PREVIEW_EFFECT_ALL_RENDER_REQUEST").get(null);
   Class<?> builder = mod.type(mod.clsName("PreviewRenderRequestBuilder.java", "o7.v"));
   Class<?> core = mod.type(mod.clsName("RenderEngineCore.java", "l7.l"));
   Class<?> rb = mod.type("com.vivo.viengine.session.RenderRequestBuilder");
@@ -729,6 +771,14 @@ final class MtkVideoStyle {
   Field table = Entry.findField(state, "n");
   Method setTable = state.getMethod("j4", String.class);
   Method setLevel = state.getMethod("h4", float.class);
+  Method tmpHasBit = null;
+  try {
+   tmpHasBit = Entry.findMethodBySig(builder, "x", boolean.class, state);
+   tmpHasBit.setAccessible(true);
+  } catch (Throwable t) {
+   mod.event("UNAVAILABLE mtk hasBitEffect " + t.getClass().getSimpleName());
+  }
+  final Method hasBitEffect = tmpHasBit;
   ThreadLocal<Object[]> frame = new ThreadLocal<>();
 
   for (String name : new String[]{"h", "g", "i"}) {
@@ -763,20 +813,30 @@ final class MtkVideoStyle {
      Object manager = engine != null ? mSettings.invoke(engine) : null;
      if (manager == null) return chain.proceed();
      Object cur = mValues.invoke(engine);
-     Look look = current(mod, manager);
+     Object modInfo = call(manager, "getCurrentModuleId");
+     boolean isVideo = modInfo != null && "video".equals(call(modInfo, "getModuleId"));
+     Look look = isVideo ? current(mod, manager) : null;
+     boolean bitOn = isVideo && hasBitEffect != null && cur != null
+       && Boolean.TRUE.equals(hasBitEffect.invoke(chain.getThisObject(), cur));
      if (look != null) {
-      setTable.invoke(cur, PREFIX + look.asset);
-      setLevel.invoke(cur, look.level);
-      if (wanted != null) nextReq = wanted;
-     } else if (String.valueOf(table.get(cur)).startsWith(PREFIX)) {
-      setTable.invoke(cur, "0");
+      if (cur != null) {
+       setTable.invoke(cur, PREFIX + previewPath(mod, look));
+       setLevel.invoke(cur, look.level);
+      }
+      if (bitOn) nextReq = reqAll;
+      else if (wanted != null) nextReq = wanted;
+     } else {
+      if (cur != null && String.valueOf(table.get(cur)).startsWith(PREFIX)) {
+       setTable.invoke(cur, "0");
+      }
+      if (bitOn) nextReq = reqAll;
      }
      if (builderObj != null) {
       if ("i".equals(name)) frame.remove();
       else frame.set(new Object[]{builderObj, nextReq});
      }
      if (mod.diag && "h".equals(name)) {
-      mod.event("MTK_LOOK preview=" + nextReq + (wanted != null && look != null ? " (was plain) " : " ") + look);
+      mod.event("MTK_LOOK preview=" + nextReq + (nextReq != req ? " (was " + req + ") " : " ") + look + (bitOn ? " [BIT]" : ""));
      }
     } catch (Throwable t) {
      if (builderObj != null) frame.remove();
@@ -789,7 +849,144 @@ final class MtkVideoStyle {
     }
     return chain.proceed();
    });
+   mod.deoptMethod(m);
   }
+ }
+
+ private static void enableVideoToneAdjusterPreview(Entry mod) throws Exception {
+  String bitClsName = ADD + "blueimagetone.BlueImageToneAdjusterAddition";
+  wrapRoute(mod, bitClsName, MtkVideoRoute.VIDEO_STYLE,
+    "unnecessaryPreviewRenderRequest", "resetEffectParam");
+  Class<?> bitCls = mod.type(bitClsName);
+  List<String> toDeopt = Arrays.asList(
+    "applyBitEffectAdjusterToGL", "setBitEffectAdjusterParamsInfo",
+    "applyDefaultValue", "applyBitEffectAdjusterForDemoBox",
+    "isSupportVideoMultiStyle");
+  for (Method m : bitCls.getDeclaredMethods()) {
+   if (!toDeopt.contains(m.getName()) || m.isBridge()) continue;
+   m.setAccessible(true);
+   mod.deoptMethod(m);
+  }
+  wrapRoute(mod, ADD + "effectadjuster.EffectAdjusterAddition", MtkVideoRoute.VIDEO_STYLE,
+    "applyEffectAdjuster", "resetEffectParam");
+  mod.event("REGISTER mtk video tone adjuster preview");
+ }
+
+ private static boolean isDolbySessionType(Object sessionType) {
+  if (!(sessionType instanceof Enum)) return false;
+  String name = ((Enum<?>) sessionType).name();
+  return "VIDEO_DOLBY_HDR".equals(name) || "VIDEO_SUPPER_AI_HD_DOLBY_HDR".equals(name);
+ }
+
+ private static void enableDolbyPreviewLut(Entry mod) throws Exception {
+  Class<?> builderCls = mod.type(CAM_P + "glrender.RenderSessionParameter$Builder");
+  Field fSessionType = Entry.findField(builderCls, "renderSessionType");
+  Method mGetNodes = builderCls.getDeclaredMethod("getSessionRenderNodes");
+  mGetNodes.setAccessible(true);
+  Method mBuild = builderCls.getDeclaredMethod("build");
+  mBuild.setAccessible(true);
+  mod.hookMethod(mGetNodes, chain -> {
+   Object res = chain.proceed();
+   try {
+    Object type = fSessionType.get(chain.getThisObject());
+    if (isDolbySessionType(type) && res instanceof List) {
+     @SuppressWarnings("unchecked")
+     List<Object> list = (List<Object>) res;
+     if (!list.contains("VICameraLUTNode")) {
+      List<Object> out;
+      try {
+       list.add("VICameraLUTNode");
+       out = list;
+      } catch (UnsupportedOperationException e) {
+       out = new ArrayList<>(list);
+       out.add("VICameraLUTNode");
+      }
+      if (mod.diag) mod.event("MTK_LOOK dolby session +VICameraLUTNode (" + ((Enum<?>) type).name() + ")");
+      return out;
+     }
+    }
+   } catch (Throwable t) {
+    if (mod.diag) mod.record("MTK_LOOK dolby session nodes fail " + t.getClass().getSimpleName());
+   }
+   return res;
+  });
+  mod.deoptMethod(mGetNodes);
+  mod.deoptMethod(mBuild);
+  mod.event("REGISTER mtk dolby session VICameraLUTNode");
+
+  Class<?> normalCls = mod.type(mod.clsName("NormalRenderRequestBuilder.java", "o7.t"));
+  Class<?> coreCls = mod.type(mod.clsName("RenderEngineCore.java", "l7.l"));
+  Class<?> sessionTypeCls = mod.type(CAM_P + "constant.glrender.RenderSessionType");
+  Class<?> rbCls = mod.type("com.vivo.viengine.session.RenderRequestBuilder");
+  Method mAllow = normalCls.getDeclaredMethod("c", String.class);
+  mAllow.setAccessible(true);
+
+  Field tmpCoreField = null;
+  for (Class<?> cur = normalCls; cur != null && tmpCoreField == null; cur = cur.getSuperclass()) {
+   for (Field f : cur.getDeclaredFields()) {
+    if (coreCls.isAssignableFrom(f.getType())) {
+     f.setAccessible(true);
+     tmpCoreField = f;
+     break;
+    }
+   }
+  }
+  final Field normalCoreField = tmpCoreField != null ? tmpCoreField : Entry.findField(normalCls, "b");
+
+  Method tmpSessParam = null;
+  Method tmpSessType = null;
+  for (Method m : coreCls.getDeclaredMethods()) {
+   if (m.getParameterTypes().length != 0 || m.isBridge() || Modifier.isStatic(m.getModifiers())) continue;
+   Class<?> rt = m.getReturnType();
+   if (rt.isPrimitive() || rt == String.class || rt == Object.class) continue;
+   for (Method inner : rt.getDeclaredMethods()) {
+    if (inner.getParameterTypes().length == 0 && inner.getReturnType() == sessionTypeCls && !inner.isBridge() && !Modifier.isStatic(inner.getModifiers())) {
+     m.setAccessible(true);
+     inner.setAccessible(true);
+     tmpSessParam = m;
+     tmpSessType = inner;
+     break;
+    }
+   }
+   if (tmpSessParam != null) break;
+  }
+  if (tmpSessParam == null) {
+   tmpSessParam = coreCls.getMethod("l0");
+   tmpSessType = tmpSessParam.getReturnType().getMethod("e");
+  }
+  final Method mSessionParam = tmpSessParam;
+  final Method mSessionType = tmpSessType;
+  AtomicBoolean firstDolbyNode = new AtomicBoolean();
+
+  mod.hookMethod(mAllow, chain -> {
+   Object res = chain.proceed();
+   if (!Boolean.FALSE.equals(res) || !"VICameraLUTNode".equals(chain.getArg(0))) return res;
+   try {
+    Object engine = normalCoreField.get(chain.getThisObject());
+    if (engine == null) return res;
+    Object sessParam = mSessionParam.invoke(engine);
+    if (sessParam == null) return res;
+    Object sessType = mSessionType.invoke(sessParam);
+    if (isDolbySessionType(sessType)) {
+     if (firstDolbyNode.compareAndSet(false, true) || mod.diag) {
+      mod.event("MTK_LOOK dolby allow VICameraLUTNode (" + ((Enum<?>) sessType).name() + ")");
+     }
+     return Boolean.TRUE;
+    }
+   } catch (Throwable t) {
+    if (mod.diag) mod.record("MTK_LOOK dolby node check fail " + t.getClass().getSimpleName());
+   }
+   return res;
+  });
+  mod.deoptMethod(mAllow);
+  for (Method m : normalCls.getDeclaredMethods()) {
+   if (m.isBridge()) continue;
+   Class<?>[] pt = m.getParameterTypes();
+   if (pt.length == 1 && pt[0] == rbCls) {
+    mod.deoptMethod(m);
+   }
+  }
+  mod.event("REGISTER mtk dolby NormalRenderRequestBuilder.c");
  }
 
  private static boolean canConnect() {
@@ -874,14 +1071,18 @@ final class MtkVideoStyle {
 
    mod.hookMethod(api.renderClass.getDeclaredMethod("drawToSurface", int.class), chain -> {
     Border border = active;
-    if (border == null || border.render != chain.getThisObject() || border.hdr) {
+    if (border == null || border.render != chain.getThisObject()) {
      return chain.proceed();
     }
     Look look = now;
     Context ctx = border.appContext();
     if (look == null || ctx == null) return chain.proceed();
     int tex = ((Integer) chain.getArg(0)).intValue();
-    int painted = border.colours.paint(tex, border.width, border.height, ctx, look.asset, look.level);
+    int painted = border.colours.paint(tex, border.width, border.height, ctx, look.asset, look.level, border.hdr);
+    if (mod.diag && !border.firstFrameLogged) {
+     border.firstFrameLogged = true;
+     mod.record("MTK_LOOK rec first-frame hdr=" + border.hdr + " look=" + look + " tex=" + tex + "->" + painted);
+    }
     if (painted != tex) {
      Object[] a = chain.getArgs().toArray();
      a[0] = painted;
@@ -1037,6 +1238,7 @@ final class MtkVideoStyle {
   volatile int width;
   volatile int height;
   volatile boolean hdr;
+  volatile boolean firstFrameLogged;
   private Size sessionSize;
   private volatile CaptureResult latest;
   private Object engine;
@@ -1170,6 +1372,7 @@ final class MtkVideoStyle {
    engineFailed = true;
    Size size = (Size) api.recordSize.get(session);
    hdr = depends("isDolbyHdrOpen");
+   firstFrameLogged = false;
    painter = new MtkBorderPainter();
    colours = new MtkLookPainter();
    sessionSize = size;
@@ -1227,6 +1430,7 @@ final class MtkVideoStyle {
    int held = heldAngle();
    this.width = w;
    this.height = h;
+   this.firstFrameLogged = false;
    now = current(mod, sm);
    Bitmap bottom = !bars ? null
      : MtkBorderPainter.bottomBar(text("Left"), text("Center"), text("Right"), modelText(sm), w, bar);
