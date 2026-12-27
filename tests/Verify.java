@@ -318,10 +318,42 @@ public class Verify {
    test(rgb[0]>0.90&&rgb[1]>0.90&&rgb[2]>0.90,"hlg sunny highlight headroom "+Arrays.toString(rgb));
    MtkHlgLut.transformHlgRgb(px,0.50,0.50,0.50,rgb);
    test(rgb[1]>rgb[0],"hlg sunny green shift "+Arrays.toString(rgb));
+   if(z.getEntry("assets/movielut/new_filter_negative.png")!=null){
+    String[] extraAssets={
+     "assets/newfilter/new_filter_cold_white.png",
+     "assets/movielut/new_filter_negative.png",
+     "assets/movielut/new_filter_positive_lut.png",
+     "assets/movielut/new_filter_clear_blue_lut.png"
+    };
+    for(String asset:extraAssets){
+     ZipEntry ae=z.getEntry(asset);
+     test(ae!=null,"hlg extra exists "+asset);
+     BufferedImage aimg;
+     try(InputStream in=z.getInputStream(ae)){aimg=ImageIO.read(in);}
+     test(aimg!=null&&aimg.getWidth()==1024&&aimg.getHeight()==32,"hlg extra dims "+asset);
+     int[] apx=new int[1024*32];
+     aimg.getRGB(0,0,1024,32,apx,0,1024);
+     int[] abaked=MtkHlgLut.bakeHlgStrip(apx);
+     test(abaked!=null&&abaked.length==1024*32,"hlg extra baked "+asset);
+    }
+   }
   }
  }
 
  static void verifyMtkVideoRoute(){
+  MtkVideoRoute.enter(MtkVideoRoute.STOCK_8K);
+  MtkVideoRoute.suspend();
+  test(MtkVideoRoute.hides(MtkVideoRoute.STOCK_8K),"8K retains native flags during nested updates");
+  MtkVideoRoute.leave();
+  MtkVideoRoute.leave();
+  test(!MtkVideoRoute.hides(MtkVideoRoute.STOCK_8K),"8K flags restored");
+  for(int[] size:new int[][]{{7680,3200},{7680,4320},{3200,7680},{4096,2161},{0,1080}})
+   test(!MtkVideoRoute.supportedSize(size[0],size[1]),"stock only "+size[0]);
+  for(int[] size:new int[][]{{3840,1600},{3840,2160},{1080,1920},{1920,800}})
+   test(MtkVideoRoute.supportedSize(size[0],size[1]),"supported "+size[0]);
+  for(String k:new String[]{"pref_video_quality_back_key_value","pref_video_frame_rate_key_value","pref_video_dolby_hdr"})
+   test(MtkVideoRoute.specKey(k),"spec "+k);
+  test(!MtkVideoRoute.specKey("pref_zoom_value"),"zoom no rebuild");
   test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM),"route init");
   MtkVideoRoute.enter(MtkVideoRoute.VIDEO_STYLE|MtkVideoRoute.RULE);
   try{
@@ -353,6 +385,22 @@ public class Verify {
   test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE)&&!MtkVideoRoute.hides(MtkVideoRoute.MERGE_FILM)&&!MtkVideoRoute.hides(MtkVideoRoute.RULE)&&!MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN),"route clean");
   MtkVideoRoute.leave();
   test(!MtkVideoRoute.hides(MtkVideoRoute.VIDEO_STYLE),"route extra leave safe");
+  test(MtkVideoRoute.resolveActiveLevel(0,80)==80,"resolve active zero uses default");
+  test(MtkVideoRoute.resolveActiveLevel(0,0)==100,"resolve active zero fallback 100");
+  test(MtkVideoRoute.resolveActiveLevel(-1,100)==100,"resolve active negative uses default");
+  test(MtkVideoRoute.resolveActiveLevel(60,100)==60,"resolve active keeps positive");
+  test(MtkVideoRoute.resolveActiveLevel(120,80)==100,"resolve active clamps 100");
+  int[] l1=new int[]{187,0,0};
+  test(MtkVideoRoute.fixZeroDriverLut(l1,100)&&Arrays.equals(l1,new int[]{187,100,100}),"fix zero driver lut 100");
+  int[] l2=new int[]{187,0,0};
+  test(MtkVideoRoute.fixZeroDriverLut(l2,80)&&Arrays.equals(l2,new int[]{187,80,80}),"fix zero driver lut 80");
+  int[] l3=new int[]{187,80,0};
+  test(MtkVideoRoute.fixZeroDriverLut(l3,100)&&Arrays.equals(l3,new int[]{187,80,80}),"fix zero driver lut slot2");
+  int[] l4=new int[]{190,80,80};
+  test(!MtkVideoRoute.fixZeroDriverLut(l4,100)&&Arrays.equals(l4,new int[]{190,80,80}),"fix zero driver lut nonzero");
+  int[] l5=new int[]{0,0,0};
+  test(!MtkVideoRoute.fixZeroDriverLut(l5,100)&&Arrays.equals(l5,new int[]{0,0,0}),"fix zero driver lut id0");
+  test(!MtkVideoRoute.fixZeroDriverLut(null,100)&&!MtkVideoRoute.fixZeroDriverLut(new int[]{187},100),"fix zero driver lut short");
  }
 
  static void verifyCompatAndDex(String cam51,String gal,String cam55,String cam62,String proGal)throws Exception{

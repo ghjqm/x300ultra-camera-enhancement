@@ -60,6 +60,10 @@ final class MtkVideoStyle {
   extra.put("stylecolor_new_zeiss_nature", "movielut/new_movie_lut_new_zeiss_nature.png");
   extra.put("fushi_cc", "movielut/new_filter_fushi_cc.png");
   extra.put("ricoh_gr", "movielut/new_filter_ricoh_gr.png");
+  extra.put("cold_white", "newfilter/new_filter_cold_white.png");
+  extra.put("negative", "movielut/new_filter_negative.png");
+  extra.put("positive", "movielut/new_filter_positive_lut.png");
+  extra.put("clear_blue", "movielut/new_filter_clear_blue_lut.png");
   MTK_EXTRA_PNG = Collections.unmodifiableMap(extra);
  }
 
@@ -144,7 +148,7 @@ final class MtkVideoStyle {
    AtomicBoolean first = new AtomicBoolean();
    mod.hookMethod(m, chain -> {
     Object orig = chain.proceed();
-    if (routeFlag != 0 && MtkVideoRoute.hides(routeFlag)) return orig;
+    if (MtkVideoRoute.hides(MtkVideoRoute.STOCK_8K) || (routeFlag != 0 && MtkVideoRoute.hides(routeFlag))) return orig;
     Object self = chain.getThisObject();
     if (self != null && mod.activeDevice != null && self.getClass().getName().contains(mod.activeDevice)) {
      if (first.compareAndSet(false, true)) {
@@ -502,7 +506,9 @@ final class MtkVideoStyle {
       || "pref_video_quality_back_key_value".equals(chain.getArg(0))
       || "pref_video_quality_front_key_value".equals(chain.getArg(0));
     if (stock && assetOf(chosen(chain.getThisObject())) != null) stock = false;
-    MtkVideoRoute.enter(stock ? (MtkVideoRoute.VIDEO_STYLE | MtkVideoRoute.RULE) : 0);
+    boolean high = rule8K(chain.getThisObject());
+    MtkVideoRoute.enter(high ? MtkVideoRoute.STOCK_8K | MtkVideoRoute.VIDEO_STYLE | MtkVideoRoute.MERGE_FILM | MtkVideoRoute.RULE :
+      stock ? (MtkVideoRoute.VIDEO_STYLE | MtkVideoRoute.RULE) : 0);
     try {
      return chain.proceed();
     } finally {
@@ -517,13 +523,14 @@ final class MtkVideoStyle {
   Method ruleKey = state.getMethod("getKey");
   Method mTrigger = manager.getDeclaredMethod("triggerStateChange", state);
   mod.hookMethod(mTrigger, chain -> {
-   boolean stock = MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN);
+   boolean high = rule8K(chain.getArg(0));
+   boolean stock = high || MtkVideoRoute.hides(MtkVideoRoute.WHOLE_RUN);
    try {
     if (!stock) stock = LIMITED_KEYS.contains((String) ruleKey.invoke(chain.getArg(0))) && driverLook(chosen(chain.getArg(0)));
    } catch (Throwable t) {
     if (mod.diag) mod.record("MTK_ROUTE rule key fail " + t.getClass().getSimpleName());
    }
-   MtkVideoRoute.enter(stock ? (MtkVideoRoute.WHOLE_RUN | MtkVideoRoute.VIDEO_STYLE | MtkVideoRoute.RULE) : 0);
+   MtkVideoRoute.enter(stock ? ((high ? MtkVideoRoute.STOCK_8K | MtkVideoRoute.MERGE_FILM : 0) | MtkVideoRoute.WHOLE_RUN | MtkVideoRoute.VIDEO_STYLE | MtkVideoRoute.RULE) : 0);
    try {
     return chain.proceed();
    } finally {
@@ -542,6 +549,28 @@ final class MtkVideoStyle {
    }
   });
   mod.deoptMethod(mOnChange);
+ }
+
+ private static boolean eightK(Object settings) {
+  if (settings == null) return false;
+  try {
+   return Boolean.TRUE.equals(call(call(settings,"getDependManager"),"isVideo8KOn"));
+  } catch (Throwable ignored) {
+   try { return "13".equals(String.valueOf(call(settings,"getSettingValueFromKey",
+     "pref_video_quality_back_key_value",new Class<?>[0]))); }
+   catch (Throwable unavailable) { return true; }
+  }
+ }
+
+ private static boolean rule8K(Object rule) {
+  try {
+   Object listener = Entry.findField(rule.getClass(),"mTriggerListener").get(rule);
+   return listener != null && eightK(call(listener,"getSetting"));
+  } catch (Throwable ignored) { return false; }
+ }
+
+ private static boolean safeSize(Size size) {
+  return size != null && MtkVideoRoute.supportedSize(size.getWidth(),size.getHeight());
  }
 
  private static String chosen(Object rule) {
@@ -585,10 +614,32 @@ final class MtkVideoStyle {
  private static String previewPath(Entry mod, Look look) {
   if (!look.hdr) return look.asset;
   String baked = MtkLookPainter.bakedHlgPreviewPath(resolveContext(mod), look.asset);
-  if (mod.diag && LOGGED_HLG_BAKE.add(look.asset)) {
-   mod.event("MTK_LOOK hlg preview " + look.asset + " baked=" + (baked != null));
+  if (mod.diag) {
+   if (baked != null) {
+    if (LOGGED_HLG_BAKE.add(look.asset)) {
+     mod.event("MTK_LOOK hlg preview " + look.asset + " baked=true");
+    }
+   } else {
+    mod.record("MTK_LOOK hlg preview " + look.asset + " baked=false");
+   }
   }
   return baked != null ? baked : look.asset;
+ }
+
+ private static int defaultLevelOf(Object entity) {
+  if (entity == null) return 100;
+  try {
+   int def = Entry.findField(entity.getClass(), "defaultLevel").getInt(entity);
+   if (def > 0) return def;
+  } catch (Throwable ignored) {}
+  try {
+   Object extra = Entry.findField(entity.getClass(), "extra").get(entity);
+   if (extra != null) {
+    int def = Entry.findField(extra.getClass(), "defaultLevel").getInt(extra);
+    if (def > 0) return def;
+   }
+  } catch (Throwable ignored) {}
+  return 100;
  }
 
  private static Look current(Entry mod, Object settings) {
@@ -597,6 +648,7 @@ final class MtkVideoStyle {
   try {
    Object modInfo = call(settings, "getCurrentModuleId");
    if (modInfo == null || !"video".equals(call(modInfo, "getModuleId"))) return null;
+   if (eightK(settings)) return null;
    String id = selected(settings);
    String asset = assetOf(id);
    if (asset == null) return null;
@@ -616,9 +668,7 @@ final class MtkVideoStyle {
     Object extra = Entry.findField(entity.getClass(), "extra").get(entity);
     if (extra != null) level = Entry.findField(extra.getClass(), "currentLevel").getInt(extra);
    }
-   if (level <= 0 && (id.startsWith("film_style_") || "5207".equals(id) || "5219".equals(id))) {
-    level = 100;
-   }
+   level = MtkVideoRoute.resolveActiveLevel(level, defaultLevelOf(entity));
    return new Look(id, asset, Math.max(0, Math.min(100, level)) / 100f, dolby);
   } catch (Throwable t) {
    if (mod.diag) mod.record("MTK_LOOK read fail " + t.getClass().getSimpleName());
@@ -704,7 +754,13 @@ final class MtkVideoStyle {
     if (e != null && res instanceof int[]) {
      int[] lut = (int[]) res;
      String id = (String) idField.get(e);
-     if (lut.length >= 1 && assetOf(id) != null) lut[0] = 0;
+     if (lut.length >= 1 && assetOf(id) != null) {
+      lut[0] = 0;
+     } else if (driverLook(id)) {
+      if (MtkVideoRoute.fixZeroDriverLut(lut, defaultLevelOf(e)) && mod.diag) {
+       mod.record("MTK_LOOK driver zero-fix " + id + " " + Arrays.toString(lut));
+      }
+     }
      if (mod.diag) mod.record("MTK_LOOK driver " + id + " " + Arrays.toString(lut));
     }
    } catch (Throwable t) {
@@ -732,7 +788,7 @@ final class MtkVideoStyle {
    try {
     Object prefList = chain.getArg(0);
     boolean ours = false;
-    for (String k : new String[]{KEY, "pref_camera_movie_lut_intensities_key", "pref_movie_lut_film_mode", "pref_video_dolby_hdr", "pref_lut_dolby_state_key"}) {
+    for (String k : new String[]{"pref_video_quality_back_key_value","pref_video_quality_front_key_value","pref_video_frame_rate_key_value",KEY, "pref_camera_movie_lut_intensities_key", "pref_movie_lut_film_mode", "pref_video_dolby_hdr", "pref_lut_dolby_state_key"}) {
      if (Boolean.TRUE.equals(has.invoke(prefList, k))) {
       ours = true;
       break;
@@ -741,7 +797,7 @@ final class MtkVideoStyle {
     if (!ours) return res;
     Object sm = settings.get(chain.getThisObject());
     Look look = current(mod, sm);
-    if (String.valueOf(look).equals(String.valueOf(now))) return res;
+    if (!(look == null && onScreen) && String.valueOf(look).equals(String.valueOf(now))) return res;
     show(mod, sm, render.get(chain.getThisObject()), ask, request);
    } catch (Throwable t) {
     if (mod.diag) mod.record("MTK_LOOK change fail " + t.getClass().getSimpleName());
@@ -1005,9 +1061,17 @@ final class MtkVideoStyle {
    Object res = chain.proceed();
    if (mod.diag) mod.record("MTK_LOOK settings=" + chain.getArg(0) + " rebuild=" + res);
    if (!Boolean.FALSE.equals(res)) return res;
-   if (!(chain.getArg(0) instanceof List) || !((List<?>) chain.getArg(0)).contains(KEY)) return res;
+   if (!(chain.getArg(0) instanceof List)) return res;
+   List<?> changes = (List<?>)chain.getArg(0);
+   boolean spec = false;
+   for (Object k : changes) if (MtkVideoRoute.specKey(k)) spec = true;
+   if (!spec && !changes.contains(KEY)) return res;
    try {
     Object settings = call(chain.getThisObject(), "setting");
+    if (spec && connected() && !recording) {
+     Object module = call(settings,"getCurrentModuleId");
+     if (module!=null && "video".equals(call(module,"getModuleId"))) return Boolean.TRUE;
+    }
     boolean toApp = canConnect() && current(mod, settings) != null;
     boolean toDriver = !toApp && connected() && driverLook(selected(settings));
     if (!toApp && !toDriver) return res;
@@ -1050,6 +1114,8 @@ final class MtkVideoStyle {
    Field effect = Entry.findField(api.renderClass, "mEffectEngine");
    mod.hookMethod(api.renderClass.getDeclaredMethod("create"), chain -> {
     Object res = chain.proceed();
+    Border owner = active;
+    if (owner == null || owner.render != chain.getThisObject()) return res;
     try {
      Object unused = effect.get(chain.getThisObject());
      effect.set(chain.getThisObject(), null);
@@ -1118,7 +1184,7 @@ final class MtkVideoStyle {
     }
     if (video != null && !engineFailed && Boolean.TRUE.equals(bars.invoke(video))) {
      Size old = (Size) size.get(video);
-     if (old != null) {
+     if (safeSize(old)) {
       int bar = ((Integer) api.borderWidth.invoke(null, Math.max(old.getWidth(), old.getHeight()))).intValue();
       targetVideo = video;
       oldSize = old;
@@ -1168,9 +1234,14 @@ final class MtkVideoStyle {
   Method isOn = mod.type(CAM_P + "setting.SettingDependManager").getDeclaredMethod("isFilmWatermarkOn");
   mod.hookMethod(isOn, chain -> {
    Object res = chain.proceed();
+   if (Boolean.TRUE.equals(res) || Boolean.TRUE.equals(SNAPSHOT.get())) {
+    try { if (Boolean.TRUE.equals(call(chain.getThisObject(),"isVideo8KOn"))) return Boolean.FALSE; }
+    catch (Throwable ignored) {}
+   }
    if (Boolean.TRUE.equals(SNAPSHOT.get())) return Boolean.TRUE;
    return res;
   });
+  mod.deoptMethod(isOn);
   if (hits != 2 || mod.diag) mod.event("MTK_BORDER snapshot hooks=" + hits + "/2");
  }
 
@@ -1240,6 +1311,7 @@ final class MtkVideoStyle {
   volatile boolean hdr;
   volatile boolean firstFrameLogged;
   private Size sessionSize;
+  private boolean sessionBars;
   private volatile CaptureResult latest;
   private Object engine;
   private boolean tapping;
@@ -1325,8 +1397,7 @@ final class MtkVideoStyle {
      default:
       recording = false;
       direct = false;
-      tapMetadata(false);
-      releaseEngine();
+      try { tapMetadata(false); } finally { releaseEngine(); }
     }
    } catch (Throwable t) {
     if (mod.diag) mod.record("MTK_BORDER " + m.getName() + " fail " + t.getClass().getSimpleName() + " " + t.getMessage());
@@ -1356,9 +1427,18 @@ final class MtkVideoStyle {
   }
 
   private synchronized void createSession(Object session) throws Exception {
+   direct = false;
+   try { tapMetadata(false); } catch (Throwable t) { mod.event("MTK_BORDER detach metadata failed"); }
    releaseEngine();
    engineFailed = false;
    recording = false;
+   Size size = (Size) api.recordSize.get(session);
+   Object sm = settings();
+   if (!safeSize(size) || eightK(sm) || framesPerSecond(sm)>FASTEST) {
+    now = null;
+    if (mod.diag) mod.record("MTK_BORDER stock session "+size+" fps="+framesPerSecond(sm));
+    return;
+   }
    boolean bars = depends("isFilmWatermarkOn");
    direct = !bars && api.recordSurface.get(session) != null;
    Look look = current(mod, settings());
@@ -1370,12 +1450,12 @@ final class MtkVideoStyle {
     return;
    }
    engineFailed = true;
-   Size size = (Size) api.recordSize.get(session);
    hdr = depends("isDolbyHdrOpen");
    firstFrameLogged = false;
    painter = new MtkBorderPainter();
    colours = new MtkLookPainter();
    sessionSize = size;
+   sessionBars = bars;
    Object next = api.engine.newInstance(call(controller, "getContext"));
    render = api.engineRender.get(next);
    active = this;
@@ -1405,6 +1485,8 @@ final class MtkVideoStyle {
    engine = null;
    render = null;
    if (active == this) active = null;
+   sessionSize = null;
+   hdr = false;
    if (old != null) api.release.invoke(old);
   }
 
@@ -1412,8 +1494,7 @@ final class MtkVideoStyle {
    Object type = call(event, "g");
    if (!(type instanceof Enum)
      || !"EVENT_MODULE_MEDIA_ENCODER_PREPARED_COMPLETE".equals(((Enum<?>) type).name())) return;
-   boolean bars = depends("isFilmWatermarkOn");
-   if (bars || engine != null) startRecording((Surface) call(event, "a", 0), bars);
+   if (engine != null) startRecording((Surface) call(event, "a", 0), sessionBars);
    else if (mod.diag) mod.record("MTK_BORDER record direct look=" + selected(settings()));
   }
 
@@ -1423,7 +1504,10 @@ final class MtkVideoStyle {
     return;
    }
    Object sm = settings();
-   Size size = bars ? (Size) call(call(sm, "getSettingCharacteristics"), "getPictureSize") : sessionSize;
+   // Never read dimensions from a newer camera configuration for this surface.
+   Size size = sessionSize;
+   boolean stale = eightK(sm) || framesPerSecond(sm)>FASTEST || hdr!=depends("isDolbyHdrOpen");
+   if (stale) mod.event("MTK_BORDER setting change during encoder setup");
    int w = size.getWidth();
    int bar = bars ? ((Integer) api.borderWidth.invoke(null, w)).intValue() : 0;
    int h = size.getHeight() + 2 * bar;
@@ -1431,7 +1515,7 @@ final class MtkVideoStyle {
    this.width = w;
    this.height = h;
    this.firstFrameLogged = false;
-   now = current(mod, sm);
+   now = stale ? null : current(mod, sm);
    Bitmap bottom = !bars ? null
      : MtkBorderPainter.bottomBar(text("Left"), text("Center"), text("Right"), modelText(sm), w, bar);
    painter.configure(bottom, w, h, bar, held == 90 || held == 180, hdr ? 0.75f : 1f);
@@ -1496,20 +1580,17 @@ final class MtkVideoStyle {
   }
 
   private void tapMetadata(boolean on) throws Exception {
-   if (on == tapping || (on && engine == null && !depends("isFilmWatermarkOn"))) return;
+   if (on == tapping || (on && engine == null)) return;
    call(addition("PostDataAddition"), on ? "addListener" : "removeListener", metadataTap);
    tapping = on;
    if (!on) latest = null;
   }
 
   private synchronized void capture(Object request) throws Exception {
-   if (engine == null && !depends("isFilmWatermarkOn")) return;
+   if (engine == null) return;
    Object bundle = call(request, "getStorageBundle");
    if (bundle == null) return;
-   if (engine == null) {
-    giveUp(bundle, "no engine");
-    return;
-   }
+
    if (latest != null) call(bundle, "j1", latest);
    call(bundle, "d1", constant(api.imageType, "BITMAP"));
    call(bundle, "r", deviceAngle());

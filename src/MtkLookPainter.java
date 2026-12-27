@@ -16,6 +16,7 @@ final class MtkLookPainter {
  private static final String TAG = "X300U";
  private static final String HLG_CACHE_DIR = "x500_hlg_lut_v1";
  private static final ConcurrentHashMap<String, String> HLG_PREVIEW_CACHE = new ConcurrentHashMap<>();
+ private static final Object HLG_BAKE_LOCK = new Object();
 
  private static final String VERTEX = "attribute vec4 aPos;varying vec2 vUv;"
    + "void main(){gl_Position=vec4(aPos.xy,0.0,1.0);vUv=aPos.zw;}";
@@ -117,39 +118,57 @@ final class MtkLookPainter {
   String fileName = asset.replace('/', '_');
   File dir = new File(ctx.getCacheDir(), HLG_CACHE_DIR);
   File dst = new File(dir, fileName);
-  if (dst.isFile() && dst.length() > 0) {
-   String path = dst.getAbsolutePath();
-   HLG_PREVIEW_CACHE.put(asset, path);
-   return path;
-  }
-  Bitmap strip = decodeStrip(ctx, asset);
-  if (strip == null) return null;
-  Bitmap baked = null;
-  File tmp = new File(dir, fileName + ".tmp");
-  try {
-   if (!dir.exists() && !dir.mkdirs()) return null;
-   int[] px = new int[1024 * 32];
-   strip.getPixels(px, 0, 1024, 0, 0, 1024, 32);
-   int[] outPx = MtkHlgLut.bakeHlgStrip(px);
-   if (outPx == null) return null;
-   baked = Bitmap.createBitmap(1024, 32, Bitmap.Config.ARGB_8888);
-   baked.setPixels(outPx, 0, 1024, 0, 0, 1024, 32);
-   try (FileOutputStream os = new FileOutputStream(tmp)) {
-    if (!baked.compress(Bitmap.CompressFormat.PNG, 100, os)) return null;
-    os.flush();
+  synchronized (HLG_BAKE_LOCK) {
+   cached = HLG_PREVIEW_CACHE.get(asset);
+   if (cached != null && new File(cached).isFile()) return cached;
+   if (dst.isFile() && dst.length() > 0) {
+    String path = dst.getAbsolutePath();
+    HLG_PREVIEW_CACHE.put(asset, path);
+    return path;
    }
-   if (dst.exists()) dst.delete();
-   if (!tmp.renameTo(dst)) return null;
-   String path = dst.getAbsolutePath();
-   HLG_PREVIEW_CACHE.put(asset, path);
-   return path;
-  } catch (Throwable t) {
-   Log.w(TAG, "MTK_LOOK: bake HLG preview failed " + asset + ": " + t);
-   tmp.delete();
-   return null;
-  } finally {
-   strip.recycle();
-   if (baked != null) baked.recycle();
+   if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) return null;
+   Bitmap strip = decodeStrip(ctx, asset);
+   if (strip == null) return null;
+   Bitmap baked = null;
+   File tmp = new File(dir, fileName + "." + Thread.currentThread().getId() + "." + System.nanoTime() + ".tmp");
+   try {
+    int[] px = new int[1024 * 32];
+    strip.getPixels(px, 0, 1024, 0, 0, 1024, 32);
+    int[] outPx = MtkHlgLut.bakeHlgStrip(px);
+    if (outPx == null) return null;
+    baked = Bitmap.createBitmap(1024, 32, Bitmap.Config.ARGB_8888);
+    baked.setPixels(outPx, 0, 1024, 0, 0, 1024, 32);
+    try (FileOutputStream os = new FileOutputStream(tmp)) {
+     if (!baked.compress(Bitmap.CompressFormat.PNG, 100, os)) return null;
+     os.flush();
+    }
+    if (dst.isFile() && dst.length() > 0) {
+     tmp.delete();
+     String path = dst.getAbsolutePath();
+     HLG_PREVIEW_CACHE.put(asset, path);
+     return path;
+    }
+    if (dst.exists()) dst.delete();
+    if (!tmp.renameTo(dst)) {
+     tmp.delete();
+     if (dst.isFile() && dst.length() > 0) {
+      String path = dst.getAbsolutePath();
+      HLG_PREVIEW_CACHE.put(asset, path);
+      return path;
+     }
+     return null;
+    }
+    String path = dst.getAbsolutePath();
+    HLG_PREVIEW_CACHE.put(asset, path);
+    return path;
+   } catch (Throwable t) {
+    Log.w(TAG, "MTK_LOOK: bake HLG preview failed " + asset + ": " + t);
+    tmp.delete();
+    return null;
+   } finally {
+    strip.recycle();
+    if (baked != null) baked.recycle();
+   }
   }
  }
 
@@ -175,7 +194,14 @@ final class MtkLookPainter {
    opts.inPreferredColorSpace = null;
    Bitmap strip = BitmapFactory.decodeStream(in, null, opts);
    if (strip == null) return null;
-   if (strip.getWidth() == 1024 && strip.getHeight() == 32) return strip;
+   if (strip.getWidth() == 1024 && strip.getHeight() == 32) {
+    if (strip.getConfig() != Bitmap.Config.ARGB_8888) {
+     Bitmap copy = strip.copy(Bitmap.Config.ARGB_8888, false);
+     strip.recycle();
+     return copy;
+    }
+    return strip;
+   }
    strip.recycle();
   } catch (Throwable t) {
    Log.w(TAG, "MTK_LOOK: " + asset + ": " + t);

@@ -139,7 +139,7 @@ public final class Entry extends XposedModule {
   }catch(Throwable ignored){}
   installCrashHandler();
   if(ctxInited.compareAndSet(false,true)){
-   record("ATTACH "+pkg+" mod=0.5.18 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
+   record("ATTACH "+pkg+" mod=0.5.21 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
    writer.execute(this::flushLinesSync);
   }
  }
