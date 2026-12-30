@@ -217,6 +217,12 @@ final class Profile {
   if("vibrant".equals(id))return "newfilter/filter_vibrant.png";
   return null;
  }
+ static boolean signinExtraMode(Object mode){
+  return "scenery".equals(mode)||"humanities".equals(mode);
+ }
+ static int captureStyleValue(String mode,String id){
+  return "scenery".equals(mode)&&"sunny".equals(id)?235:styleSynthFilterValue(id);
+ }
  static int styleSynthFilterValue(String id){
   if("classicmovie".equals(id))return 159;
   if("vibrant".equals(id))return 200;

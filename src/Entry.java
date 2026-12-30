@@ -42,6 +42,7 @@ public final class Entry extends XposedModule {
  private volatile File privFile;
  volatile Context appCtx;
  private volatile String moduleApk;
+ private final Map<Object,Boolean> sceneryParams=Collections.synchronizedMap(new WeakHashMap<>());
  private final PhotoSafety photos=new PhotoSafety();
  boolean diag;
  private ClassLoader cl;
@@ -138,7 +139,7 @@ public final class Entry extends XposedModule {
   }catch(Throwable ignored){}
   installCrashHandler();
   if(ctxInited.compareAndSet(false,true)){
-   record("ATTACH "+pkg+" mod=0.5.22.6 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
+   record("ATTACH "+pkg+" mod=0.5.22.14 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
    writer.execute(this::flushLinesSync);
   }
  }
@@ -277,6 +278,11 @@ public final class Entry extends XposedModule {
     if((b&4)!=0){attempt("basic",this::basic);attempt("style modes",this::styleModes);attempt("photo lut",this::photoLut);}
     List<String> wmWanted=WatermarkConfig.activeTemplates((b&8)!=0,extMask);
     if(!wmWanted.isEmpty())attempt("watermark ext",()->WatermarkExt.installTemplates(this,wmWanted));
+    boolean addressOptIn=(extMask&WatermarkConfig.EXT_SIGNIN_ADDRESS)!=0;
+    if(wmWanted.contains("SIGNIN_PHOTO")||addressOptIn){
+     attempt("wm signin",()->new SigninFallback(this,addressOptIn));
+     attempt("wm signin modes",()->new SigninModes(this,p.getApplicationInfo().sourceDir));
+    }
     if(!modelText.isEmpty())attempt("watermark logo text",()->WatermarkExt.installModelText(this,modelText));
     if((b&32)!=0){
      attempt("video lut order",this::installVideoLutOrderFix);
@@ -833,7 +839,7 @@ public final class Entry extends XposedModule {
     float level=param.isInstance(value)?fields[1].getFloat(value):0f;
     long now=SystemClock.elapsedRealtime();
     PhotoSafety.Filter candidate=level>0.001f&&level<=1f&&LutMath.needsPhotoOverlay(ft,camVer)?
-      new PhotoSafety.Filter(ft,level,now,"CMD"):null;
+      new PhotoSafety.Filter(ft,level,now,ft==235&&sceneryParams.remove(value)!=null?"SCENERY":"CMD"):null;
     if(cid>0)photos.remember(cid,candidate,now);
     if(diag)record("FINAL_CMD cid="+cid+" type="+ft+" intensity="+level+" eligible="+(candidate!=null));
    }catch(Throwable t){event("FINAL_CMD_FAIL "+t.getClass().getSimpleName());}
@@ -870,8 +876,15 @@ public final class Entry extends XposedModule {
    final Class<?> fSdeCls=sdeCls;
    final Method fmGetCurStyleLvl=mGetCurStyleLvl,fmSetB2=mSetB2;
    final Object fp1Key=p1Key;
+   final ThreadLocal<Object> currentParam=new ThreadLocal<>();
+   if(fmSetB2!=null&&fp1Key!=null)after(fmSetB2,"scenery p1",r->{
+    if(r.args[0]==fp1Key&&wmh.isInstance(r.args[1]))currentParam.set(r.args[1]);
+   });
    hook(mCap).intercept(chain->{
+    currentParam.remove();
     Object res=chain.proceed();
+    Object stockParam=currentParam.get();
+    currentParam.remove();
     if(ffSm!=null&&fSdeCls!=null&&ffSdeId!=null&&fmGetCurStyleLvl!=null&&fmSetB2!=null&&fp1Key!=null)try{
      Object self=chain.getThisObject();
      Object sm=ffSm.get(self);
@@ -891,10 +904,15 @@ public final class Entry extends XposedModule {
      if(entity==null||!fSdeCls.isInstance(entity))return res;
      Object idObj=ffSdeId.get(entity);
      if(!(idObj instanceof String))return res;
-     int fv=styleSynthFilterValue((String)idObj);
+     int fv=captureStyleValue((String)modId,(String)idObj);
+     if(diag)record("STYLE_CAPTURE mode="+modId+" sunny="+"sunny".equals(idObj)+" mapped="+fv);
      if(fv<=0)return res;
+     if(fv==235&&stockParam!=null&&findFilterParamFields(wmh)[0].getInt(stockParam)==235){
+      sceneryParams.put(stockParam,true);
+      return res;
+     }
      int cur=(Integer)fmGetCurStyleLvl.invoke(entity);
-     cur=levelOrDefault(cur,styleSynthDefaultLevel((String)idObj));
+     cur=levelOrDefault(cur,fv==235?100:styleSynthDefaultLevel((String)idObj));
      float lvl=cur/100.0f;
      fmSetB2.invoke(chain.getArg(0),fp1Key,wmhCtor.newInstance(fv,lvl,0));
      if(diag)record("STYLE_FIX mode="+modId+" id="+idObj+" type="+fv+" int="+lvl);
@@ -1054,6 +1072,9 @@ public final class Entry extends XposedModule {
    final Method mQefGet=tmpQefGet,mQefNotify=tmpQefNotify;
    final Constructor<?> cMediaInfo=tmpMiCtor;
    hook(onDone).intercept(chain->{
+    boolean passed=false;
+    Object returned=null;
+    Throwable stockError=null;
     try{
      Object vres=chain.getArg(1);
      Object extra=vres!=null?mGetExtra.invoke(vres):null;
@@ -1074,6 +1095,11 @@ public final class Entry extends XposedModule {
         boolean isTemp=mb.getBoolean("isTempFile",false);
         long bundleId=mb.getLong("captureId",cid);
         if(cid>0&&cid==bundleId&&!isTemp&&path!=null&&path.toLowerCase(Locale.ROOT).matches(".*[.]jpe?g")){
+         boolean scenery="SCENERY".equals(photos.pendingSource(cid));
+         if(scenery){
+          passed=true;
+          try{returned=chain.proceed();}catch(Throwable t){stockError=t;throw t;}
+         }
          PhotoSafety.Filter sf=photos.acquire(cid,null,SystemClock.elapsedRealtime());
          if(sf!=null)try{
           java.nio.file.Path target=new File(path).toPath();
@@ -1115,6 +1141,17 @@ public final class Entry extends XposedModule {
                 }
                }catch(Throwable ignored){}
               }
+            if(scenery&&uri!=null){
+             final int size=out.length;
+             new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+              try{
+               boolean same=new File(path).length()==size;
+               if(diag)record("SCENERY_FINAL cid="+cid+" sizeMatches="+same);
+               if(same)android.media.MediaScannerConnection.scanFile(appCtx,new String[]{path},new String[]{"image/jpeg"},
+                (ignored,scanned)->{try{appCtx.getContentResolver().notifyChange(scanned!=null?scanned:uri,null);}catch(Throwable ignored2){}});
+              }catch(Throwable ignored){}
+             },1800);
+            }
             if(diag)record("PAP_SAVE cid="+cid+" src="+sf.source+" type="+sf.type+" notify="+notified);
            }
           }
@@ -1124,7 +1161,8 @@ public final class Entry extends XposedModule {
       }
      }
     }catch(Throwable t){event("PAP_FAIL "+t.getClass().getSimpleName()+" "+t.getMessage());}
-    return chain.proceed();
+    if(stockError!=null)throw stockError;
+    return passed?returned:chain.proceed();
    });
    event("REGISTER "+baiName+".onProcessCompleted");
   });

@@ -22,6 +22,8 @@ public class Verify {
    test(matches(dev,CAM,refCam),"stock "+CAM);
    test(matchLevel(dev,CAM,refCam)==MATCH_EXACT,"stock exact "+CAM);
    test(cameraVersion(refCam)==55,"cam55 version");
+   test("com.android.camera.module.photobase.l1".equals(DexLocator.locate(refCam,new String[]{"WMMetaBundleUtil.java"}).get("WMMetaBundleUtil.java")),"cam55 final watermark gate");
+   test("li.d1".equals(DexLocator.locate(refCam,new String[]{"WMMetaBundleUIUtil.java"}).get("WMMetaBundleUIUtil.java")),"cam55 signin metadata class");
    test(!matches("PD9999",CAM,refCam),"wrong device cam55");
    test(!matches(dev,CAM,refGal),"wrong package cam55");
    test(!matches(dev,GAL,refCam),"wrong package gal55");
@@ -153,6 +155,10 @@ public class Verify {
   test(inject("video",stock)==stock&&inject("portrait",stock)==stock&&inject(null,stock)==stock,"non-photo mode");
   test(styleMode("portrait")&&styleMode("scenery")&&!styleMode("photo")&&!styleMode("humanities")&&!styleMode("video")&&!styleMode(null),"styleMode");
   for(String id:STYLE_SYNTH)test(isStyleSynth(id),"isStyleSynth "+id);
+  test(captureStyleValue("scenery","sunny")==235,"scenery sunny capture");
+  for(String mode:new String[]{"photo","portrait","humanities","video"})
+   test(captureStyleValue(mode,"sunny")==-1,"leave native sunny "+mode);
+  test(signinExtraMode("scenery")&&signinExtraMode("humanities")&&!signinExtraMode("video")&&!signinExtraMode(null),"signin mode scope");
   test(!isStyleSynth("warm_light")&&!isStyleSynth("cold_shadow")&&!isStyleSynth("sunny")&&!isStyleSynth(SILVER)&&!isStyleSynth(null),"not styleSynth");
   test("newfilter/new_filter_classicmovie.png".equals(styleSynthAsset("classicmovie")),"synth asset classic");
   test("newfilter/filter_modern.png".equals(styleSynthAsset("modern")),"synth asset modern");
@@ -341,13 +347,22 @@ public class Verify {
  }
 
  static void verifyWatermarkConfig(String camApk)throws Exception{
+  test(WatermarkConfig.activeTemplates(false,4).isEmpty(),"retired bit adds nothing");
+  for(int mask=0;mask<8;mask++){
+   test((WatermarkConfig.parseExtMask(""+mask)&WatermarkConfig.EXT_SIGNIN_ADDRESS)==0,"legacy address off "+mask);
+   test(WatermarkConfig.parseExtMask(WatermarkConfig.formatExtMask(mask|8))==((mask&3)|8),"address opt in "+mask);
+  }
+  test(!WatermarkConfig.fillSigninAddress(false,false,false,null),"no location by default");
+  test(!WatermarkConfig.fillSigninAddress(false,false,true,"0"),"respect location off");
+  test(WatermarkConfig.fillSigninAddress(true,false,false,"0"),"explicit location fallback");
+  test(WatermarkConfig.fillSigninAddress(true,false,false,null),"explicit empty location");
   test(WatermarkConfig.parseExtMask(null)==0,"wm ext null");
   test(WatermarkConfig.parseExtMask("")==0,"wm ext empty");
   test(WatermarkConfig.parseExtMask("abc")==0,"wm ext bad");
   test(WatermarkConfig.parseExtMask("-1")==0,"wm ext neg");
-  test(WatermarkConfig.parseExtMask("999")==WatermarkConfig.EXT_ALL,"wm ext mask clamp");
-  test(WatermarkConfig.parseExtMask(" 5 ")==5,"wm ext trim");
-  test("7".equals(WatermarkConfig.formatExtMask(255)),"wm ext format clamp");
+  test(WatermarkConfig.parseExtMask("999")==3,"wm ext mask clamp");
+  test(WatermarkConfig.parseExtMask(" 5 ")==1,"wm ext trim");
+  test("11".equals(WatermarkConfig.formatExtMask(255)),"wm ext format clamp");
   test("".equals(WatermarkConfig.sanitizeModelText(null)),"wm model null");
   test("".equals(WatermarkConfig.sanitizeModelText("   \t\n ")),"wm model blank");
   test("vivo X300".equals(WatermarkConfig.sanitizeModelText("  vivo\t\nX300  ")),"wm model collapse");
@@ -364,7 +379,7 @@ public class Verify {
   test(WatermarkConfig.activeTemplates(true,0).equals(Collections.singletonList(WatermarkConfig.GEO)),"wm active geo");
   test(WatermarkConfig.activeTemplates(true,WatermarkConfig.EXT_WM_COMMON).size()==9,"wm active geo+common");
   List<String> all=WatermarkConfig.activeTemplates(true,WatermarkConfig.EXT_ALL);
-  test(all.size()==27,"wm active all 27");
+  test(all.size()==14,"wm active all 14");
   test(!all.contains("BORDER_PHOTO_LUOXIAOHEI")&&!all.contains("BORDER_PHOTO_SKY"),"wm no s60 exclusive");
   for(String id:all)test(!id.contains("AURALIGHT"),"wm no auralight "+id);
   String[] stock={"DEFAULT_PHOTO","BORDER_PHOTO"};
@@ -374,9 +389,7 @@ public class Verify {
   test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_COMMON).contains("3 项"),"wm cap u common");
   test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_COLLAB).equals("原厂已有 5 项"),"wm cap u collab");
   test(WatermarkConfig.capabilityTag(DEV_P,WatermarkConfig.EXT_WM_COLLAB).contains("5 项"),"wm cap p collab");
-  test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_CAMPUS).contains("13 项"),"wm cap u campus");
   test(WatermarkConfig.capabilityTag(DEV_P,WatermarkConfig.EXT_WM_COMMON).contains("8 项"),"wm cap p common");
-  test(WatermarkConfig.capabilityTag(DEV_S,WatermarkConfig.EXT_WM_CAMPUS).contains("13 项"),"wm cap s campus");
   test("未适配".equals(WatermarkConfig.capabilityTag("PD9999",WatermarkConfig.EXT_WM_COMMON)),"wm cap unknown");
   try(ZipFile z=new ZipFile(camApk)){
    ZipEntry e=z.getEntry("assets/watermark_assets_map.json");

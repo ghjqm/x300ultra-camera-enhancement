@@ -13,8 +13,9 @@ final class WatermarkConfig {
  static final String KEY_MODEL_TEXT = "wm_model_text";
  static final int EXT_WM_COMMON = 1;
  static final int EXT_WM_COLLAB = 2;
- static final int EXT_WM_CAMPUS = 4;
- static final int EXT_ALL = EXT_WM_COMMON | EXT_WM_COLLAB | EXT_WM_CAMPUS;
+ // Bit 4 is retired. Never reuse it for address opt-in.
+ static final int EXT_SIGNIN_ADDRESS = 8;
+ static final int EXT_ALL = EXT_SIGNIN_ADDRESS | EXT_WM_COMMON | EXT_WM_COLLAB;
  static final int MAX_MODEL_LEN = 15;
  static final String GEO = "GEOGRAPHIC_PHOTO";
 
@@ -35,22 +36,6 @@ final class WatermarkConfig {
    "DISNEY_PLUTO_PHOTO_2026",
    "DISNEY_CHIP_DALE_PHOTO_2026",
    "DISNEY_DONALD_DUCK_PHOTO_2026"
- ));
-
- static final List<String> WM_CAMPUS = Collections.unmodifiableList(Arrays.asList(
-   "BORDER_CAMPUS_SUBJECT_PHOTO",
-   "CAMPUS_MESSAGE_PHOTO",
-   "BORDER_CAMPUS_MESSAGE_UP_DOWN_PHOTO",
-   "CAMPUS_BADGE_PHOTO",
-   "CAMPUS_BADGE_HUAKE_PHOTO",
-   "CAMPUS_BADGE_ZHEJIANG_PHOTO",
-   "BORDER_CAMPUS_BADGE_UP_DOWN_PHOTO",
-   "BORDER_CAMPUS_BADGE_HUAKE_UP_DOWN_PHOTO",
-   "BORDER_CAMPUS_BADGE_ZHEJIANG_UP_DOWN_PHOTO",
-   "BORDER_HUAKE_CAMPUS_PHOTO",
-   "BORDER_HUAKE_CAMPUS_UP_DOWN_PHOTO",
-   "BORDER_ZHEJIANG_CAMPUS_PHOTO",
-   "BORDER_ZHEJIANG_CAMPUS_UP_DOWN_PHOTO"
  ));
 
  static final String[] MODEL_PRESETS = {
@@ -111,7 +96,6 @@ final class WatermarkConfig {
   if (geoOn) set.add(GEO);
   if ((extMask & EXT_WM_COMMON) != 0) set.addAll(WM_COMMON);
   if ((extMask & EXT_WM_COLLAB) != 0) set.addAll(WM_COLLAB);
-  if ((extMask & EXT_WM_CAMPUS) != 0) set.addAll(WM_CAMPUS);
   return new ArrayList<>(set);
  }
 
@@ -133,15 +117,17 @@ final class WatermarkConfig {
   return merged;
  }
 
+ static boolean fillSigninAddress(boolean optIn,boolean waiting,boolean enabled,String selected){
+  return optIn||((waiting||enabled)&&!"0".equals(selected));
+ }
  static String capabilityTag(String dev, int extBit) {
+  if(extBit==EXT_SIGNIN_ADDRESS)return "仅签到水印 · 默认关闭";
   if (Profile.DEV_U.equals(dev)) {
    if (extBit == EXT_WM_COMMON) return "原厂已有 5 项 · 可新增 3 项";
    if (extBit == EXT_WM_COLLAB) return "原厂已有 5 项";
-   if (extBit == EXT_WM_CAMPUS) return "原厂已有 13 项";
   } else if (Profile.DEV_P.equals(dev) || Profile.DEV_S.equals(dev)) {
    if (extBit == EXT_WM_COMMON) return "可试用 · 新增 8 项";
    if (extBit == EXT_WM_COLLAB) return "可试用 · 5 项";
-   if (extBit == EXT_WM_CAMPUS) return "可试用 · 13 项";
   }
   return "未适配";
  }

@@ -504,9 +504,9 @@ public final class Panel extends Activity {
   if(i==1){
    feature(body,2,"拍照 / 人文 / 风光 / 人像风格","在后置拍照、人文、风光与人像模式中补齐 X500 基础色彩风格（暖光、冷影、晴天、经典电影、当代电影、柔灰、浓彩，人文含人文银盐）。","后置四模式   ·   基础","X500");
    feature(body,3,"坐标无框水印","在原厂相机的水印菜单中加入坐标无框模板。开启后，请到相机内选择模板。","照片水印   ·   位置","无框");
-   extFeature(body,0,WatermarkConfig.EXT_WM_COMMON,"扩展通用水印","新增蔡司上下边、蓝图边框/蔡司内框、色调边框、自定义双框、复古时间戳、定位模糊与打卡签到。柔光环 3 项因本机无实体柔光环自动跳过。","8 项");
+   extFeature(body,0,WatermarkConfig.EXT_WM_COMMON,"扩展通用水印","新增蔡司上下边、蓝图边框/蔡司内框、色调边框、自定义双框、复古时间戳、定位模糊与打卡签到。签到查询超时后尝试使用普通水印地址，仍无地址时可手动填写。","8 项");
+   extFeature(body,2,WatermarkConfig.EXT_SIGNIN_ADDRESS,"签到水印使用普通水印地址","开启后，若签到地点为空或已在相机中关闭，仍会尝试将普通水印地址显示在照片上。保留已有地点。需开启系统定位并授予相机精确位置权限。若不希望照片显示地点，请关闭此项。","定位");
    extFeature(body,1,WatermarkConfig.EXT_WM_COLLAB,"联名限定水印（独立分组）","迪士尼 2026 五款联名模板（均支持本机/自定义机型文字，已剔除 S60 专属联名）。默认关闭，仅加载本机模板池内可用项。","5 项");
-   extFeature(body,2,WatermarkConfig.EXT_WM_CAMPUS,"高校限定水印（独立分组）","校园主题、校徽与高校上下边共 13 项模板。默认关闭，仅加载本机模板池内可用项。","13 项");
    modelTextSection(body);
   }else if(i==2){
    feature(body,5,"X500 电影风格","为后置录像加入 6 款电影风格，以及暖光、冷影两款色表。Ultra 走底层 LUT；X300 / Pro 走应用层 GPU 上色（4K/1080p SDR 及杜比视界 HLG 实验性 30/60fps），HDR10+/Log/双景/>60fps 保持原厂色彩。","后置录像   ·   分轨渲染","8 款");
@@ -547,8 +547,8 @@ public final class Panel extends Activity {
   }
   boolean camReady=ready&&(allowed&8)!=0;
   String effDev=effectiveDevice(Build.DEVICE,draftDev);
-  int[] extBits={WatermarkConfig.EXT_WM_COMMON,WatermarkConfig.EXT_WM_COLLAB,WatermarkConfig.EXT_WM_CAMPUS};
-  for(int k=0;k<3;k++){
+  int[] extBits={WatermarkConfig.EXT_WM_COMMON,WatermarkConfig.EXT_WM_COLLAB,WatermarkConfig.EXT_SIGNIN_ADDRESS};
+  for(int k=0;k<extBits.length;k++){
    enabled(extSwitches[k],camReady);
    extSwitches[k].setChecked((draftExt&extBits[k])!=0);
    extLabels[k].setText(camReady?WatermarkConfig.capabilityTag(effDev,extBits[k]):ready?"未匹配 · 查看总览":"等待 LSPosed");
