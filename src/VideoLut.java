@@ -4,10 +4,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -129,5 +131,74 @@ final class VideoLut {
 
  static int withSharedMem33Flag(int rawParam) {
   return 0x21000000 | (rawParam & 0x00FFFFFF);
+ }
+
+ static boolean isDiyLutId(String id) {
+  return id != null && id.startsWith("diy_");
+ }
+
+ static boolean isImportLutId(String id) {
+  return id != null && id.startsWith("import_");
+ }
+
+ static boolean isFilmLutId(String id) {
+  return id != null && (FILM_STYLES.contains(id) || id.startsWith("film_style_"));
+ }
+
+ static int appendIndexBeforeAdd(List<String> existingIds) {
+  if (existingIds == null) return 0;
+  for (int i = 0; i < existingIds.size(); i++) {
+   if ("add".equals(existingIds.get(i))) return i;
+  }
+  return existingIds.size();
+ }
+
+ static <T> boolean normalizeMovieLutOrder(List<T> items, Function<T, String> idOf) {
+  if (items == null || items.size() < 2) return false;
+  boolean seenDiy = false;
+  boolean outOfOrder = false;
+  for (int i = 0; i < items.size(); i++) {
+   String id = idOf.apply(items.get(i));
+   if (isDiyLutId(id)) {
+    seenDiy = true;
+   } else if (seenDiy && id != null && !"add".equals(id) && !"divider".equals(id)) {
+    outOfOrder = true;
+    break;
+   }
+  }
+  if (!outOfOrder) return false;
+  List<T> imports = new ArrayList<>();
+  List<T> nonDiy = new ArrayList<>();
+  List<T> diys = new ArrayList<>();
+  List<T> adds = new ArrayList<>();
+  String lastNonDiyId = null;
+  for (int i = 0; i < items.size(); i++) {
+   T item = items.get(i);
+   String id = idOf.apply(item);
+   if (isImportLutId(id)) {
+    imports.add(item);
+   } else if (isDiyLutId(id)) {
+    diys.add(item);
+   } else if ("add".equals(id)) {
+    adds.add(item);
+   } else if ("divider".equals(id)) {
+    if (isFilmLutId(lastNonDiyId)) {
+     nonDiy.add(item);
+     lastNonDiyId = "divider";
+    }
+   } else {
+    nonDiy.add(item);
+    lastNonDiyId = id;
+   }
+  }
+  while (!nonDiy.isEmpty() && "divider".equals(idOf.apply(nonDiy.get(nonDiy.size() - 1)))) {
+   nonDiy.remove(nonDiy.size() - 1);
+  }
+  items.clear();
+  items.addAll(imports);
+  items.addAll(nonDiy);
+  items.addAll(diys);
+  items.addAll(adds);
+  return true;
  }
 }

@@ -9,6 +9,7 @@ import android.opengl.Matrix;
 import android.os.Handler;
 import android.util.Size;
 import android.view.Surface;
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -64,6 +65,24 @@ final class MtkVideoStyle {
   extra.put("negative", "movielut/new_filter_negative.png");
   extra.put("positive", "movielut/new_filter_positive_lut.png");
   extra.put("clear_blue", "movielut/new_filter_clear_blue_lut.png");
+  extra.put("natural_portrait", "movielut/new_filter_natural_portrait.png");
+  extra.put("warm_time", "movielut/new_filter_warm_time.png");
+  extra.put("summer_sea_breeze", "movielut/new_filter_summer_sea.png");
+  extra.put("retro_color", "movielut/new_filter_black_mist.png");
+  extra.put("harbor_wind_night", "movielut/new_filter_hk_night.png");
+  extra.put("blackgold_city", "movielut/new_filter_blackgold_city.png");
+  extra.put("cyberpunk", "movielut/new_filter_cyberpunk.png");
+  extra.put("provence", "movielut/new_filter_provence.png");
+  extra.put("withequanimity", "movielut/new_filter_withequanimity.png");
+  extra.put("cold_silver_salt", "movielut/new_movie_lut_cold_silver_salt.png");
+  extra.put("daylight_film", "movielut/new_movie_lut_daylight_film.png");
+  extra.put("classicmovie", "movielut/new_filter_classicmovie.png");
+  extra.put("modern_film", "movielut/new_movie_lut_modern_film.png");
+  extra.put("sunny_day", "movielut/new_movie_lut_sunny_day.png");
+  extra.put("grapefruit", "movielut/new_filter_grapefruit.png");
+  extra.put("marca", "movielut/new_filter_marca.png");
+  extra.put("nightwind", "movielut/new_filter_nightwind.png");
+  extra.put("yogurt", "movielut/new_filter_yogurt.png");
   MTK_EXTRA_PNG = Collections.unmodifiableMap(extra);
  }
 
@@ -111,7 +130,8 @@ final class MtkVideoStyle {
  }
 
  static boolean driverLook(String id) {
-  return id != null && !"none".equals(id) && !"stylecolor_vivid".equals(id) && assetOf(id) == null;
+  return id != null && !"none".equals(id) && !"stylecolor_vivid".equals(id)
+    && !id.startsWith("import_") && !id.startsWith("diy_") && assetOf(id) == null;
  }
 
  private static void attempt(Entry mod, String name, Task t) {
@@ -642,6 +662,31 @@ final class MtkVideoStyle {
   return 100;
  }
 
+ private static File resolveCubeFile(Object entity) {
+  if (entity == null) return null;
+  try {
+   Object extra = Entry.findField(entity.getClass(), "extra").get(entity);
+   if (extra == null) return null;
+   String cacheDir = null;
+   try {
+    Object rawDir = Entry.findField(entity.getClass(), "CUBE_CACHE_PATH").get(null);
+    if (rawDir instanceof String && !((String) rawDir).isEmpty()) cacheDir = (String) rawDir;
+   } catch (Throwable ignored) {}
+   String[] fields = {"environmentImportCachePath", "environmentImportPath", "lutPath"};
+   for (String name : fields) {
+    try {
+     Object val = Entry.findField(extra.getClass(), name).get(extra);
+     if (!(val instanceof String) || ((String) val).isEmpty()) continue;
+     String p = (String) val;
+     File f = p.startsWith("/") ? new File(p)
+       : ("environmentImportCachePath".equals(name) && cacheDir != null ? new File(cacheDir, p) : null);
+     if (f != null && f.isFile() && f.length() > 0) return f;
+    } catch (Throwable ignored) {}
+   }
+  } catch (Throwable ignored) {}
+  return null;
+ }
+
  private static Look current(Entry mod, Object settings) {
   if (settings == null) return null;
   MtkVideoRoute.suspend();
@@ -650,7 +695,16 @@ final class MtkVideoStyle {
    if (modInfo == null || !"video".equals(call(modInfo, "getModuleId"))) return null;
    if (eightK(settings)) return null;
    String id = selected(settings);
+   if (id == null || "none".equals(id) || "stylecolor_vivid".equals(id)) return null;
    String asset = assetOf(id);
+   Object pref = call(settings, "findCameraPreferenceFromKey", KEY);
+   Object entity = pref != null ? call(pref, "getPreferenceDataByID", id) : null;
+   if (asset == null) {
+    File cubeFile = resolveCubeFile(entity);
+    if (cubeFile != null) {
+     asset = MtkLookPainter.cachedCubeStripPath(resolveContext(mod), cubeFile);
+    }
+   }
    if (asset == null) return null;
    Object depend = call(settings, "getDependManager");
    boolean dolby = false;
@@ -661,8 +715,6 @@ final class MtkVideoStyle {
     dolby = Boolean.TRUE.equals(call(depend, "isDolbyHdrOpen"));
    }
    if (framesPerSecond(settings) > FASTEST) return null;
-   Object pref = call(settings, "findCameraPreferenceFromKey", KEY);
-   Object entity = pref != null ? call(pref, "getPreferenceDataByID", id) : null;
    int level = 100;
    if (entity != null) {
     Object extra = Entry.findField(entity.getClass(), "extra").get(entity);
@@ -754,7 +806,7 @@ final class MtkVideoStyle {
     if (e != null && res instanceof int[]) {
      int[] lut = (int[]) res;
      String id = (String) idField.get(e);
-     if (lut.length >= 1 && assetOf(id) != null) {
+     if (lut.length >= 1 && (assetOf(id) != null || resolveCubeFile(e) != null)) {
       lut[0] = 0;
      } else if (driverLook(id)) {
       if (MtkVideoRoute.fixZeroDriverLut(lut, defaultLevelOf(e)) && mod.diag) {

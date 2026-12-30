@@ -37,7 +37,7 @@ public final class Panel extends Activity {
   try { return matchLevel(effectiveDevice(Build.DEVICE, draftDev), pkg, getPackageManager().getApplicationInfo(pkg, 0).sourceDir); }
   catch (Exception e) { return MATCH_NONE; }
  }
- private boolean check(String pkg) { return checkLevel(pkg) == MATCH_EXACT; }
+ private boolean check(String pkg) { return eligible(checkLevel(pkg)); }
 
 
  private static final String REPO_URL="https://github.com/ghjqm/x300ultra-camera-enhancement";
@@ -48,6 +48,10 @@ public final class Panel extends Activity {
  private final int[][] groups={{0,1,2,3,5},{2,3},{5},{0,1},{}};
  private final Toggle[] switches=new Toggle[6];
  private final TextView[] labels=new TextView[6];
+ private final Toggle[] extSwitches=new Toggle[3];
+ private final TextView[] extLabels=new TextView[3];
+ private TextView modelTextValue,modelTextTag;
+ private LinearLayout modelTextCard;
  private final LinearLayout[] tabs=new LinearLayout[5],presets=new LinearLayout[3];
  private final TextView[] counts=new TextView[3];
  private final int[] modes={RECOMMENDED,FEATURES,0};
@@ -58,8 +62,8 @@ public final class Panel extends Activity {
  private TextView number,mode,connection,camInfo,galInfo,devModeInfo,btnAutoDevLabel,btnManualDevLabel;
  private LinearLayout btnAutoDev,btnManualDev;
  private Dial dial;
- private int saved,draft,allowed,page;
- private String savedDev=DEV_AUTO,draftDev=DEV_AUTO;
+ private int saved,draft,allowed,page,savedExt,draftExt;
+ private String savedDev=DEV_AUTO,draftDev=DEV_AUTO,savedModelText="",draftModelText="";
  private boolean refreshing,loaded,camScope,galScope;
  private static final int REQ_PICK_LOG=1047;
  private String message="",pickedLogContent;
@@ -134,7 +138,7 @@ public final class Panel extends Activity {
   saveTitle[i]=line(c,"",23,INK,true,10);hint[i]=line(c,"",14,0xff4d4d4d,false,6);
   LinearLayout row=box(false);add(c,row,10);
   save[i]=action(row,"保存配置",4);save[i].setOnClickListener(v->persist());
-  flex(row,new View(this));undo[i]=action(row,"撤销更改",5);undo[i].setOnClickListener(v->{draft=saved;draftDev=savedDev;message="";recomputeMatch();render();});
+  flex(row,new View(this));undo[i]=action(row,"撤销更改",5);undo[i].setOnClickListener(v->{draft=saved;draftDev=savedDev;draftExt=savedExt;draftModelText=savedModelText;message="";recomputeMatch();render();});
  }
  private void shortcuts(LinearLayout body){
   LinearLayout row=box(false);add(body,row,12);
@@ -145,7 +149,11 @@ public final class Panel extends Activity {
    line(l,tags[k],12,DIM,false,0);LinearLayout r=box(false);add(l,r,3);
    counts[k]=line(r,"",37,WHITE,true,0);counts[k].setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
    line(r," 项",12,DIM,true,8);
-   l.setOnClickListener(v->{draft=k==2?0:(draft&16)|(modes[k]&allowed);message="";render();});
+   l.setOnClickListener(v->{
+    if(k==2){draft=0;draftExt=0;draftModelText="";}
+    else{draft=(draft&16)|(modes[k]&allowed);}
+    message="";render();
+   });
   }
  }
  private void feature(LinearLayout body,int bit,String title,String desc,String tag,String stat){
@@ -166,6 +174,84 @@ public final class Panel extends Activity {
   View rule=new View(this);rule.setBackgroundColor(0xff494949);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(1),1);lp.setMargins(dp(10),0,dp(10),0);footer.addView(rule,lp);
   line(footer,stat,15,WHITE,true,0);
+ }
+ private void extFeature(LinearLayout body,int idx,int extBit,String title,String desc,String stat){
+  LinearLayout c=card(body,CARD),r=box(false);add(c,r,0);
+  flex(r,text(title,19,WHITE,true));Toggle t=extSwitches[idx]=new Toggle(this);t.setContentDescription(title);
+  r.addView(t,dp(52),dp(45));
+  c.setOnClickListener(v->{
+   if(!t.isEnabled()){
+    Toast.makeText(this,store==null?"请先在 LSPosed 启用模块并重开面板":"请在总览检查版本和 LSPosed 作用域",Toast.LENGTH_SHORT).show();
+    return;
+   }
+   draftExt^=extBit;
+   message="";
+   render();
+  });
+  line(c,desc,15,DIM,false,6).setLineSpacing(dp(5),1);
+  LinearLayout footer=box(false);add(c,footer,16);extLabels[idx]=line(footer,"",11,DIM,false,0);
+  View rule=new View(this);rule.setBackgroundColor(0xff494949);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(1),1);lp.setMargins(dp(10),0,dp(10),0);footer.addView(rule,lp);
+  line(footer,stat,15,WHITE,true,0);
+ }
+ private void modelTextSection(LinearLayout body){
+  LinearLayout c=modelTextCard=card(body,CARD);
+  line(c,"自定义水印机型文字",19,WHITE,true,0);
+  line(c,"默认跟随手机。仅修改照片水印与电影边框文字，不改动系统属性和 EXIF。上限 15 字，清除即恢复原厂。",15,DIM,false,6).setLineSpacing(dp(5),1);
+  LinearLayout footer=box(false);add(c,footer,16);
+  modelTextTag=line(footer,"",11,DIM,false,0);
+  View rule=new View(this);rule.setBackgroundColor(0xff494949);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(1),1);lp.setMargins(dp(10),0,dp(10),0);footer.addView(rule,lp);
+  modelTextValue=line(footer,"跟随本机",14,WHITE,true,0);
+  c.setOnClickListener(v->{
+   if(!c.isEnabled()){
+    Toast.makeText(this,store==null?"请先在 LSPosed 启用模块并重开面板":"请在总览检查版本和 LSPosed 作用域",Toast.LENGTH_SHORT).show();
+    return;
+   }
+   openModelTextDialog();
+  });
+ }
+ private void openModelTextDialog(){
+  String[] labels={"跟随本机（默认）","vivo X300 Ultra","vivo X300 Pro","vivo X300","vivo X500 Pro","ZEISS Optics","手动输入…"};
+  int checked=0;
+  for(int i=0;i<WatermarkConfig.MODEL_PRESETS.length;i++){
+   if(WatermarkConfig.MODEL_PRESETS[i].equals(draftModelText)){checked=i;break;}
+   checked=6;
+  }
+  new AlertDialog.Builder(this)
+   .setTitle("选择水印机型文字")
+   .setSingleChoiceItems(labels,checked,(d,which)->{
+    d.dismiss();
+    if(which==6){openCustomModelInput();return;}
+    draftModelText=WatermarkConfig.MODEL_PRESETS[which];
+    message="";render();
+   })
+   .setNegativeButton("取消",null)
+   .show();
+ }
+ private void openCustomModelInput(){
+  EditText et=new EditText(this);
+  et.setSingleLine(true);
+  et.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+  et.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(WatermarkConfig.MAX_MODEL_LEN)});
+  et.setHint("最多 15 字，留空恢复原厂");
+  et.setText(draftModelText);
+  et.setSelection(et.getText().length());
+  int p=dp(16);
+  FrameLayout wrap=new FrameLayout(this);wrap.setPadding(p,dp(8),p,0);wrap.addView(et,-1,-2);
+  new AlertDialog.Builder(this)
+   .setTitle("自定义水印机型文字")
+   .setView(wrap)
+   .setPositiveButton("确定",(d,w)->{
+    draftModelText=WatermarkConfig.sanitizeModelText(et.getText().toString());
+    message="";render();
+   })
+   .setNeutralButton("恢复原厂",(d,w)->{
+    draftModelText="";
+    message="";render();
+   })
+   .setNegativeButton("取消",null)
+   .show();
  }
  private void overview(LinearLayout body){
   hero(body);config(body,0);shortcuts(body);
@@ -193,7 +279,7 @@ public final class Panel extends Activity {
    draftDev=DEV_AUTO;message="";recomputeMatch();render();
    boolean okC=check(CAM),okG=check(GAL);
    String msg=isSupportedDevice(Build.DEVICE)
-    ?(okC&&okG?"自动验证通过："+deviceLabel(Build.DEVICE):"自动识别为 "+Build.DEVICE+"，请核对上方相机/相册版本")
+    ?(okC&&okG?"达到版本基线："+deviceLabel(Build.DEVICE):"自动识别为 "+Build.DEVICE+"，请核对上方相机/相册版本")
     :"本机 "+Build.DEVICE+" 未自动匹配，可点击手动选择";
    Toast.makeText(this,msg,Toast.LENGTH_SHORT).show();
   });
@@ -206,7 +292,7 @@ public final class Panel extends Activity {
     .setSingleChoiceItems(items,checked,(d,which)->{
      draftDev=vals[which];message="";recomputeMatch();render();d.dismiss();
      String eff=effectiveDevice(Build.DEVICE,draftDev);
-     String res=(check(CAM)&&check(GAL))?"（相机/相册已匹配）":"（请核对版本校验结果）";
+     String res=(check(CAM)&&check(GAL))?"（相机和相册均达到基线）":"（请核对版本校验结果）";
      Toast.makeText(this,"已切换至 "+deviceLabel(eff)+res,Toast.LENGTH_SHORT).show();
     })
     .setNegativeButton("取消",null)
@@ -297,6 +383,7 @@ public final class Panel extends Activity {
   sb.append("开关状态: saved=").append(Integer.toBinaryString(64|saved).substring(1))
     .append(" draft=").append(Integer.toBinaryString(64|draft).substring(1))
     .append(" diag=").append((saved&16)!=0).append('\n');
+  sb.append("扩展配置: ext=").append(savedExt).append(" logoLen=").append(savedModelText.codePointCount(0,savedModelText.length())).append('\n');
   sb.append("LSPosed: ").append(store!=null?"connected":"disconnected").append('\n');
   if(pickedLogContent!=null)sb.append("\n事件摘要\n").append(PhotoSafety.summary(pickedLogContent)).append("\n导入日志原文\n").append(pickedLogContent);
   else sb.append("未导入日志副本，仅含配置与版本。\n");
@@ -396,7 +483,7 @@ public final class Panel extends Activity {
   c=card(body,CARD);
   line(c,"可能失效或回落的情况",19,WHITE,true,0);
   note(c,"01   照片格式","柔灰、浓彩、当代电影和晴天的应用层套色仅支持 JPEG。相机 .51 和 .62 的暖光、冷影、人文银盐也受此限制。需要这些效果时请关闭高效图像，避免使用 RAW。");
-  note(c,"02   系统 OTA 或更新相机/相册","仅对已核验的应用代码启用增强。系统升级后若显示未知版本，对应增强会暂停。");
+  note(c,"02   系统 OTA 或更新相机/相册","达到最低版本后自动尝试适配。更新后请逐项检查成片，部分功能可能失效。");
   note(c,"03   保存后未重开或未勾作用域","修改开关或切换机型并保存后，必须在系统应用信息中「强行停止」对应应用再重开；同时需确保 LSPosed 已启用模块并勾选相机和相册。");
   note(c,"04   临时 Root 重启后失效","使用临时 Root 运行 LSPosed 时，手机重启会清除临时环境导致模块暂停工作；重新激活后强行停止并重开相机或相册即可恢复。");
   note(c,"05   连拍与高像素","符合条件的照片排队套色，连拍后保存可能较慢。缺少可靠拍摄参数、内存不足或超过 5200 万像素时会跳过套色。请在相册里检查成片。");
@@ -417,6 +504,10 @@ public final class Panel extends Activity {
   if(i==1){
    feature(body,2,"拍照 / 人文 / 风光 / 人像风格","在后置拍照、人文、风光与人像模式中补齐 X500 基础色彩风格（暖光、冷影、晴天、经典电影、当代电影、柔灰、浓彩，人文含人文银盐）。","后置四模式   ·   基础","X500");
    feature(body,3,"坐标无框水印","在原厂相机的水印菜单中加入坐标无框模板。开启后，请到相机内选择模板。","照片水印   ·   位置","无框");
+   extFeature(body,0,WatermarkConfig.EXT_WM_COMMON,"扩展通用水印","新增蔡司上下边、蓝图边框/蔡司内框、色调边框、自定义双框、复古时间戳、定位模糊与打卡签到。柔光环 3 项因本机无实体柔光环自动跳过。","8 项");
+   extFeature(body,1,WatermarkConfig.EXT_WM_COLLAB,"联名限定水印（独立分组）","迪士尼 2026 五款联名模板（均支持本机/自定义机型文字，已剔除 S60 专属联名）。默认关闭，仅加载本机模板池内可用项。","5 项");
+   extFeature(body,2,WatermarkConfig.EXT_WM_CAMPUS,"高校限定水印（独立分组）","校园主题、校徽与高校上下边共 13 项模板。默认关闭，仅加载本机模板池内可用项。","13 项");
+   modelTextSection(body);
   }else if(i==2){
    feature(body,5,"X500 电影风格","为后置录像加入 6 款电影风格，以及暖光、冷影两款色表。Ultra 走底层 LUT；X300 / Pro 走应用层 GPU 上色（4K/1080p SDR 及杜比视界 HLG 实验性 30/60fps），HDR10+/Log/双景/>60fps 保持原厂色彩。","后置录像   ·   分轨渲染","8 款");
    LinearLayout c=card(body,CARD);line(c,"录制前检查",17,WHITE,true,0);
@@ -430,7 +521,7 @@ public final class Panel extends Activity {
  private void enabled(View v,boolean yes){v.setEnabled(yes);v.setAlpha(yes?1:.42f);}
  private void render(){
   refreshing=true;
-  boolean ready=store!=null,dirty=draft!=saved||!draftDev.equals(savedDev);
+  boolean ready=store!=null,dirty=draft!=saved||!draftDev.equals(savedDev)||draftExt!=savedExt||!draftModelText.equals(savedModelText);
   int active=draft&FEATURES,n=Integer.bitCount(active);
   number.setText(loaded?""+n:"–");dial.setCount(n);
   String preset="自定义配置";
@@ -454,6 +545,19 @@ public final class Panel extends Activity {
     labels[i].setText(ok?(String)labels[i].getTag():ready?"未匹配 · 查看总览":"等待 LSPosed");
    }
   }
+  boolean camReady=ready&&(allowed&8)!=0;
+  String effDev=effectiveDevice(Build.DEVICE,draftDev);
+  int[] extBits={WatermarkConfig.EXT_WM_COMMON,WatermarkConfig.EXT_WM_COLLAB,WatermarkConfig.EXT_WM_CAMPUS};
+  for(int k=0;k<3;k++){
+   enabled(extSwitches[k],camReady);
+   extSwitches[k].setChecked((draftExt&extBits[k])!=0);
+   extLabels[k].setText(camReady?WatermarkConfig.capabilityTag(effDev,extBits[k]):ready?"未匹配 · 查看总览":"等待 LSPosed");
+  }
+  if(modelTextCard!=null){
+   enabled(modelTextCard,camReady);
+   modelTextValue.setText(draftModelText.isEmpty()?"跟随本机":draftModelText);
+   modelTextTag.setText(camReady?(draftModelText.isEmpty()?"原厂默认 · 不改 EXIF":"已自定义 · "+draftModelText.codePointCount(0,draftModelText.length())+"/15 字"):ready?"未匹配 · 查看总览":"等待 LSPosed");
+  }
   for(int i=0;i<4;i++){
    int total=0;
    if(i>0)for(int k=0;k<groups[i].length;k++){
@@ -475,10 +579,15 @@ public final class Panel extends Activity {
  private void persist(){
   if(store==null)return;
   String s=Integer.toBinaryString(64|draft).substring(1);
+  String extStr=WatermarkConfig.formatExtMask(draftExt);
+  String modelClean=WatermarkConfig.sanitizeModelText(draftModelText);
   try{
-   store.edit().putString(KEY_V2,s).putString(KEY_DEV,draftDev).apply();
-   if(!s.equals(store.getString(KEY_V2,""))||!draftDev.equals(normalizeDevicePref(store.getString(KEY_DEV,DEV_AUTO))))throw new IllegalStateException();
-   saved=draft;savedDev=draftDev;message="请强行停止对应应用，再重新打开以应用配置。";
+   store.edit().putString(KEY_V2,s).putString(KEY_DEV,draftDev).putString(WatermarkConfig.KEY_EXT_MASK,extStr).putString(WatermarkConfig.KEY_MODEL_TEXT,modelClean).apply();
+   if(!s.equals(store.getString(KEY_V2,""))
+     ||!draftDev.equals(normalizeDevicePref(store.getString(KEY_DEV,DEV_AUTO)))
+     ||!extStr.equals(WatermarkConfig.formatExtMask(WatermarkConfig.parseExtMask(store.getString(WatermarkConfig.KEY_EXT_MASK,null))))
+     ||!modelClean.equals(WatermarkConfig.sanitizeModelText(store.getString(WatermarkConfig.KEY_MODEL_TEXT,null))))throw new IllegalStateException();
+   saved=draft;savedDev=draftDev;savedExt=draftExt;savedModelText=modelClean;draftModelText=modelClean;message="请强行停止对应应用，再重新打开以应用配置。";
   }catch(RuntimeException e){message="保存失败，请检查 LSPosed 连接。";}
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();render();
  }
@@ -498,14 +607,13 @@ public final class Panel extends Activity {
   render();
  }
  private String report(String pkg,int level,boolean scope){
-  String state=level==MATCH_NONE?"低于基线或不支持":level==MATCH_EXACT?(store==null?"已验证":scope?"已匹配":"未勾选作用域"):"未知版本 · 已暂停";
+  String state=level==MATCH_NONE?"低于基线或不支持":level==MATCH_EXACT?(store==null?"已验证":scope?"已匹配":"未勾选作用域"):(store!=null&&!scope?"兼容 · 未勾选作用域":"基线兼容 · 待实测");
   return (pkg.equals(CAM)?"相机  ":"相册  ")+version(pkg)+"   ·   "+state;
  }
  private void recomputeMatch(){
   int g=checkLevel(GAL),c=checkLevel(CAM);
   if(store!=null){
-   allowed=(g==MATCH_EXACT&&galScope?3:0)|(c==MATCH_EXACT&&camScope?44:0);
-   allowed|=16;
+   allowed=allowedFor(g,galScope,c,camScope);
   }else{
    allowed=0;
   }
@@ -532,10 +640,14 @@ public final class Panel extends Activity {
     SharedPreferences prefs=s.getRemotePreferences(FILE);
     int mask=configV2(prefs.getString(KEY_V2,null),prefs.getString("photo_v1",null),prefs.getString(KEY,""));
     String storedDev=normalizeDevicePref(prefs.getString(KEY_DEV,DEV_AUTO));
-    boolean clean=draft==saved&&draftDev.equals(savedDev);
+    int storedExt=WatermarkConfig.parseExtMask(prefs.getString(WatermarkConfig.KEY_EXT_MASK,null));
+    String storedModel=WatermarkConfig.sanitizeModelText(prefs.getString(WatermarkConfig.KEY_MODEL_TEXT,null));
+    boolean clean=draft==saved&&draftDev.equals(savedDev)&&draftExt==savedExt&&draftModelText.equals(savedModelText);
     if(!loaded||clean||mask!=saved)draft=mask;
     if(!loaded||clean||!storedDev.equals(savedDev))draftDev=storedDev;
-    saved=mask;savedDev=storedDev;loaded=true;
+    if(!loaded||clean||storedExt!=savedExt)draftExt=storedExt;
+    if(!loaded||clean||!storedModel.equals(savedModelText))draftModelText=storedModel;
+    saved=mask;savedDev=storedDev;savedExt=storedExt;savedModelText=storedModel;loaded=true;
     connection.setText("LSPosed API "+s.getApiVersion()+"   ·   已连接");
     store=prefs;
    }
@@ -552,11 +664,11 @@ public final class Panel extends Activity {
   }
  }
  protected void onSaveInstanceState(Bundle b){
-  super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("saved",saved);b.putInt("draft",draft);b.putString("savedDev",savedDev);b.putString("draftDev",draftDev);b.putBoolean("loaded",loaded);
+  super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("saved",saved);b.putInt("draft",draft);b.putString("savedDev",savedDev);b.putString("draftDev",draftDev);b.putInt("savedExt",savedExt);b.putInt("draftExt",draftExt);b.putString("savedModelText",savedModelText);b.putString("draftModelText",draftModelText);b.putBoolean("loaded",loaded);
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
-  if(b!=null){page=b.getInt("page");saved=b.getInt("saved");draft=b.getInt("draft");savedDev=normalizeDevicePref(b.getString("savedDev"));draftDev=normalizeDevicePref(b.getString("draftDev"));loaded=b.getBoolean("loaded");}
+  if(b!=null){page=b.getInt("page");saved=b.getInt("saved");draft=b.getInt("draft");savedDev=normalizeDevicePref(b.getString("savedDev"));draftDev=normalizeDevicePref(b.getString("draftDev"));savedExt=b.getInt("savedExt")&WatermarkConfig.EXT_ALL;draftExt=b.getInt("draftExt")&WatermarkConfig.EXT_ALL;savedModelText=WatermarkConfig.sanitizeModelText(b.getString("savedModelText"));draftModelText=WatermarkConfig.sanitizeModelText(b.getString("draftModelText"));loaded=b.getBoolean("loaded");}
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   FrameLayout root=new FrameLayout(this);root.setBackgroundColor(BG);
   for(int i=0;i<5;i++)buildPage(root,i);

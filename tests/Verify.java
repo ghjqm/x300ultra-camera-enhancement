@@ -14,24 +14,66 @@ public class Verify {
  }
  public static void main(String[] args)throws Exception{
   String dev="PD2547";
-  for(int i=0;i<2;i++){
-   String pkg=i==0?CAM:GAL;
-   test(matches(dev,pkg,args[i]),"stock "+pkg);
-   test(matchLevel(dev,pkg,args[i])==MATCH_EXACT,"stock exact "+pkg);
-   test(!matches("PD9999",pkg,args[i]),"wrong device");
-   test(!matches(dev,pkg,args[1-i]),"wrong package");
-   long[] a=i==0?C:G;
-   for(int d=0;d<a.length;d++){
-    a[d]^=1;
+  boolean cam55Mode=args.length>=4&&"--cam55".equals(args[0]);
+  String refCam=cam55Mode?args[1]:args[0];
+  String refGal=cam55Mode?args[2]:args[1];
+  String modApk=cam55Mode?args[3]:(args.length>=3?args[2]:null);
+  if(cam55Mode){
+   test(matches(dev,CAM,refCam),"stock "+CAM);
+   test(matchLevel(dev,CAM,refCam)==MATCH_EXACT,"stock exact "+CAM);
+   test(cameraVersion(refCam)==55,"cam55 version");
+   test(!matches("PD9999",CAM,refCam),"wrong device cam55");
+   test(!matches(dev,CAM,refGal),"wrong package cam55");
+   test(!matches(dev,GAL,refCam),"wrong package gal55");
+   for(int d=0;d<C55.length;d++){
+    C55[d]^=1;
     try{
-     test(!matches(dev,pkg,args[i]),"unverified app blocked "+d);
-     test(!matchesExact(dev,pkg,args[i]),"wrong crc exact "+d);
-     test(matchLevel(dev,pkg,args[i])==MATCH_COMPAT,"wrong crc compat "+d);
-    }finally{a[d]^=1;}
+     test(!matchesExact(dev,CAM,refCam),"cam55 wrong crc exact "+d);
+     test(matchLevel(dev,CAM,refCam)==MATCH_COMPAT,"cam55 wrong crc compat "+d);
+    }finally{C55[d]^=1;}
+   }
+   test(matches(dev,GAL,refGal),"stock "+GAL);
+   test(matchLevel(dev,GAL,refGal)==MATCH_EXACT,"stock exact "+GAL);
+   test(!matches("PD9999",GAL,refGal),"wrong device "+GAL);
+   for(int d=0;d<G.length;d++){
+    G[d]^=1;
+    try{
+     test(matches(dev,GAL,refGal),"gallery compatible "+d);
+     test(!matchesExact(dev,GAL,refGal),"wrong gal crc exact "+d);
+     test(matchLevel(dev,GAL,refGal)==MATCH_COMPAT,"wrong gal crc compat "+d);
+    }finally{G[d]^=1;}
+   }
+   try(ZipFile z55=new ZipFile(refCam)){
+    for(int id:new int[]{200,201,202,235}){
+     ZipEntry e=z55.getEntry("assets/"+LutMath.assetForFilter(id,55));
+     test(e!=null,"cam55 apk lut exists "+id);
+     try(InputStream in=z55.getInputStream(e)){
+      BufferedImage img=ImageIO.read(in);
+      test(img!=null&&img.getWidth()==1024&&img.getHeight()==32,"cam55 apk lut dims "+id);
+     }
+    }
+   }
+   verifyDexMap("u55",refCam,false);
+  }else{
+   for(int i=0;i<2;i++){
+    String pkg=i==0?CAM:GAL;
+    test(matches(dev,pkg,args[i]),"stock "+pkg);
+    test(matchLevel(dev,pkg,args[i])==MATCH_EXACT,"stock exact "+pkg);
+    test(!matches("PD9999",pkg,args[i]),"wrong device");
+    test(!matches(dev,pkg,args[1-i]),"wrong package");
+    long[] a=i==0?C:G;
+    for(int d=0;d<a.length;d++){
+     a[d]^=1;
+     try{
+      test(matches(dev,pkg,args[i]),"app compatible "+d);
+      test(!matchesExact(dev,pkg,args[i]),"wrong crc exact "+d);
+      test(matchLevel(dev,pkg,args[i])==MATCH_COMPAT,"wrong crc compat "+d);
+     }finally{a[d]^=1;}
+    }
    }
   }
   test(!matches(dev,CAM,"no-apk"),"missing");
-  test(!matches(dev,"other",args[0]),"unrelated");
+  test(!matches(dev,"other",refCam),"unrelated");
   for(String s:new String[]{null,"","100","22222","1111111"," 1000","00000","000000"})test(bits(s)==0,"invalid");
   for(int i=0;i<32;i++)test(bits(Integer.toBinaryString(32+i).substring(1))==i,"bits5");
   for(int i=0;i<64;i++)test(bits(Integer.toBinaryString(64+i).substring(1))==i,"bits6");
@@ -119,6 +161,15 @@ public class Verify {
   test(styleSynthAsset("warm_light")==null&&styleSynthAsset(null)==null,"synth asset null");
   test(styleSynthFilterValue("classicmovie")==159&&styleSynthFilterValue("vibrant")==200&&styleSynthFilterValue("muted")==201&&styleSynthFilterValue("modern")==202&&styleSynthFilterValue("sunny")==-1,"synth filter val");
   test(styleSynthDefaultLevel("classicmovie")==80&&styleSynthDefaultLevel("modern")==100&&styleSynthDefaultLevel("muted")==100&&styleSynthDefaultLevel("vibrant")==100&&styleSynthDefaultLevel("sunny")==-1,"synth default level");
+  test(styleSynthInitialLevel(0,"classicmovie")==80,"synth init 0 classic");
+  test(styleSynthInitialLevel(-1,"classicmovie")==80,"synth init -1 classic");
+  test(styleSynthInitialLevel(0,"modern")==100,"synth init 0 modern");
+  test(styleSynthInitialLevel(0,"muted")==100,"synth init 0 muted");
+  test(styleSynthInitialLevel(0,"vibrant")==100,"synth init 0 vibrant");
+  test(styleSynthInitialLevel(65,"vibrant")==65,"synth init keeps 65");
+  test(styleSynthInitialLevel(120,"modern")==100,"synth init clamps 120");
+  test(styleSynthInitialLevel(0,"sunny")==0,"synth init ignores sunny");
+  test(styleSynthInitialLevel(0,null)==0,"synth init ignores null");
 
   java.util.List<String> sceneryAfter=java.util.Arrays.asList("scenery_soft","scenery_atmosphere","divider","stylecolor_vivid","warm_light","cold_shadow","add");
   java.util.List<?> sceneryOut=injectStyle("scenery",sceneryAfter);
@@ -148,7 +199,7 @@ public class Verify {
   test(styleCatNext!=styleCatOrig&&styleCatOrig.size()==2&&styleCatNext.size()==9&&!styleCatNext.contains(SILVER),"withStyleBasicCategory no mutation");
   for(String id:BASIC)test(styleCatNext.contains(id),"styleCat "+id);
   test(withStyleBasicCategory(styleCatNext)==styleCatNext&&withStyleBasicCategory(null)==null,"withStyleBasicCategory idempotent/null");
-  verifyStyleAssets("cam51",args[0]);
+  verifyStyleAssets(cam55Mode?"cam55":"cam51",refCam);
   test(inject("humanities",null)==null,"null list");
   test(inject("photo",java.util.Collections.emptyList()).isEmpty(),"photo empty");
   test(inject("humanities",java.util.Collections.emptyList()).isEmpty(),"humanities empty");
@@ -156,7 +207,7 @@ public class Verify {
   test(inject("photo",typed)==typed&&inject("humanities",typed)==typed,"typed");
   for(String id:BASIC)test(isTrackedStyle(id),"tracked "+id);
   test(isTrackedStyle(SILVER)&&!isTrackedStyle("other")&&!isTrackedStyle(null),"tracked silver");
-  test(cameraVersion(args[0])==51,"cam51 version");
+  if(!cam55Mode)test(cameraVersion(refCam)==51,"cam51 version");
   test(DEV_AUTO.equals(normalizeDevicePref(null))&&DEV_AUTO.equals(normalizeDevicePref(""))&&DEV_AUTO.equals(normalizeDevicePref("PD9999")),"norm dev invalid");
   test(DEV_U.equals(normalizeDevicePref("PD2547"))&&DEV_P.equals(normalizeDevicePref("PD2502"))&&DEV_S.equals(normalizeDevicePref("PD2509")),"norm dev valid");
   test("PD2547".equals(effectiveDevice("PD2547","auto"))&&"PD2502".equals(effectiveDevice("PD2547","PD2502"))&&"PD2547".equals(effectiveDevice("PD9999","PD2547"))&&"PD2509".equals(effectiveDevice("PD9999","PD2509")),"effective device");
@@ -175,7 +226,7 @@ public class Verify {
   for(String id:HUMANITIES_BASIC)test(proHumOut.indexOf(id)>=12&&proHumOut.indexOf(id)<20&&proHumOut.indexOf(id)==proHumOut.lastIndexOf(id),"pro hum "+id);
   test(inject("humanities",proHumOut)==proHumOut,"pro hum idempotent");
 
-  if(args.length>=4){
+  if(!cam55Mode&&args.length>=4){
    test(matches(dev,CAM,args[3]),"cam55 matches");
    test(matchLevel(dev,CAM,args[3])==MATCH_EXACT,"cam55 exact");
    test(cameraVersion(args[3])==55,"cam55 version");
@@ -200,7 +251,7 @@ public class Verify {
    }
    verifyStyleAssets("cam55",args[3]);
   }
-  if(args.length>=6){
+  if(!cam55Mode&&args.length>=6){
    test(matches("PD2502",CAM,args[4]),"cam62 matches");
    test(matchLevel("PD2502",CAM,args[4])==MATCH_EXACT,"cam62 exact");
    test(cameraVersion(args[4])==62,"cam62 version");
@@ -242,16 +293,101 @@ public class Verify {
    }
    verifyStyleAssets("cam62",args[4]);
   }
-  if(args.length>=8){
+  if(!cam55Mode&&args.length>=8){
    verifyStd65(args[0],args[1],args[3],args[4],args[6],args[7]);
   }
-  verifyLutMath(args[0]);
+  verifyLutMath(refCam);
   verifyJpegSplice();
   verifyPhotoSafety();
   verifyMtkVideoRoute();
-  verifyMtkHlgLut(args.length>=7?args[6]:(args.length>=5?args[4]:args[0]));
-  if(args.length>=3)verifyVideoLut(args[0],args[2]);
+  verifyMtkHlgLut(!cam55Mode&&args.length>=7?args[6]:(!cam55Mode&&args.length>=5?args[4]:refCam));
+  verifyMtkCubeLut();
+  verifyWatermarkConfig(refCam);
+  if(modApk!=null)verifyVideoLut(refCam,modApk);
   System.out.println("PASS "+n+" checks");
+ }
+
+ static void verifyMtkCubeLut()throws Exception{
+  test(MtkCubeLut.parseCubeToStrip(null)==null,"cube null");
+  String idCube="# identity 2x2x2\nTITLE \"id\"\nLUT_3D_SIZE 2\n\n"
+    +"0 0 0\n1 0 0\n0 1 0\n1 1 0\n"
+    +"0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
+  int[] idStrip=MtkCubeLut.parseCubeToStrip(new ByteArrayInputStream(idCube.getBytes("UTF-8")));
+  test(idStrip!=null&&idStrip.length==1024*32,"cube id len");
+  for(int bi=0;bi<32;bi+=15){
+   for(int gi=0;gi<32;gi+=15){
+    for(int ri=0;ri<32;ri+=15){
+     int px=idStrip[gi*1024+bi*32+ri];
+     int r=(px>>>16)&255,g=(px>>>8)&255,b=px&255;
+     int er=Math.round(ri*255f/31f),eg=Math.round(gi*255f/31f),eb=Math.round(bi*255f/31f);
+     test(Math.abs(r-er)<=1&&Math.abs(g-eg)<=1&&Math.abs(b-eb)<=1,"cube id rgb");
+    }
+   }
+  }
+  StringBuilder swap=new StringBuilder("LUT_3D_SIZE 3\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
+  for(int b=0;b<3;b++)for(int g=0;g<3;g++)for(int r=0;r<3;r++)
+   swap.append(b/2f).append(' ').append(g/2f).append(' ').append(r/2f).append('\n');
+  int[] swapStrip=MtkCubeLut.parseCubeToStrip(new ByteArrayInputStream(swap.toString().getBytes("UTF-8")));
+  test(swapStrip!=null&&swapStrip.length==1024*32,"cube swap len");
+  int rMax=swapStrip[0*1024+0*32+31];
+  test(((rMax>>>16)&255)==0&&((rMax>>>8)&255)==0&&(rMax&255)==255,"cube swap r->b");
+  int mid=swapStrip[15*1024+15*32+15];
+  test(Math.abs(((mid>>>16)&255)-123)<=2&&Math.abs(((mid>>>8)&255)-123)<=2&&Math.abs((mid&255)-123)<=2,"cube swap mid");
+  test(MtkCubeLut.parseCubeToStrip(new ByteArrayInputStream("LUT_3D_SIZE 1\n0 0 0\n".getBytes("UTF-8")))==null,"cube bad size 1");
+  test(MtkCubeLut.parseCubeToStrip(new ByteArrayInputStream("LUT_3D_SIZE 66\n0 0 0\n".getBytes("UTF-8")))==null,"cube bad size 66");
+  test(MtkCubeLut.parseCubeToStrip(new ByteArrayInputStream("LUT_3D_SIZE 2\n0 0 0\n".getBytes("UTF-8")))==null,"cube wrong count");
+  String h1=MtkCubeLut.shortHash("/sdcard/a.cube|1|2");
+  test(h1!=null&&h1.length()>=8&&h1.equals(MtkCubeLut.shortHash("/sdcard/a.cube|1|2")),"cube hash deterministic");
+ }
+
+ static void verifyWatermarkConfig(String camApk)throws Exception{
+  test(WatermarkConfig.parseExtMask(null)==0,"wm ext null");
+  test(WatermarkConfig.parseExtMask("")==0,"wm ext empty");
+  test(WatermarkConfig.parseExtMask("abc")==0,"wm ext bad");
+  test(WatermarkConfig.parseExtMask("-1")==0,"wm ext neg");
+  test(WatermarkConfig.parseExtMask("999")==WatermarkConfig.EXT_ALL,"wm ext mask clamp");
+  test(WatermarkConfig.parseExtMask(" 5 ")==5,"wm ext trim");
+  test("7".equals(WatermarkConfig.formatExtMask(255)),"wm ext format clamp");
+  test("".equals(WatermarkConfig.sanitizeModelText(null)),"wm model null");
+  test("".equals(WatermarkConfig.sanitizeModelText("   \t\n ")),"wm model blank");
+  test("vivo X300".equals(WatermarkConfig.sanitizeModelText("  vivo\t\nX300  ")),"wm model collapse");
+  test("123456789012345".equals(WatermarkConfig.sanitizeModelText("123456789012345")),"wm model 15 ascii");
+  test("123456789012345".equals(WatermarkConfig.sanitizeModelText("12345678901234567890")),"wm model 16+ ascii");
+  String zh15="一二三四五六七八九十一二三四五";
+  test(zh15.equals(WatermarkConfig.sanitizeModelText(zh15)),"wm model 15 zh");
+  test(zh15.equals(WatermarkConfig.sanitizeModelText(zh15+"六七")),"wm model 16+ zh");
+  String emoji14="12345678901234";
+  String emojiStr=emoji14+"\uD83D\uDCF7X";
+  String sanitizedEmoji=WatermarkConfig.sanitizeModelText(emojiStr);
+  test(sanitizedEmoji.codePointCount(0,sanitizedEmoji.length())==15&&sanitizedEmoji.equals(emoji14+"\uD83D\uDCF7"),"wm model emoji intact");
+  test(WatermarkConfig.activeTemplates(false,0).isEmpty(),"wm active none");
+  test(WatermarkConfig.activeTemplates(true,0).equals(Collections.singletonList(WatermarkConfig.GEO)),"wm active geo");
+  test(WatermarkConfig.activeTemplates(true,WatermarkConfig.EXT_WM_COMMON).size()==9,"wm active geo+common");
+  List<String> all=WatermarkConfig.activeTemplates(true,WatermarkConfig.EXT_ALL);
+  test(all.size()==27,"wm active all 27");
+  test(!all.contains("BORDER_PHOTO_LUOXIAOHEI")&&!all.contains("BORDER_PHOTO_SKY"),"wm no s60 exclusive");
+  for(String id:all)test(!id.contains("AURALIGHT"),"wm no auralight "+id);
+  String[] stock={"DEFAULT_PHOTO","BORDER_PHOTO"};
+  test(WatermarkConfig.mergeTemplateArray(stock,Collections.singletonList("BORDER_PHOTO"))==stock,"wm merge same ref");
+  String[] merged=WatermarkConfig.mergeTemplateArray(stock,Arrays.asList("BORDER_PHOTO","BORDER_TONE","SIGNIN_PHOTO","BORDER_TONE"));
+  test(Arrays.equals(merged,new String[]{"DEFAULT_PHOTO","BORDER_PHOTO","BORDER_TONE","SIGNIN_PHOTO"}),"wm merge dedup order");
+  test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_COMMON).contains("3 项"),"wm cap u common");
+  test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_COLLAB).equals("原厂已有 5 项"),"wm cap u collab");
+  test(WatermarkConfig.capabilityTag(DEV_P,WatermarkConfig.EXT_WM_COLLAB).contains("5 项"),"wm cap p collab");
+  test(WatermarkConfig.capabilityTag(DEV_U,WatermarkConfig.EXT_WM_CAMPUS).contains("13 项"),"wm cap u campus");
+  test(WatermarkConfig.capabilityTag(DEV_P,WatermarkConfig.EXT_WM_COMMON).contains("8 项"),"wm cap p common");
+  test(WatermarkConfig.capabilityTag(DEV_S,WatermarkConfig.EXT_WM_CAMPUS).contains("13 项"),"wm cap s campus");
+  test("未适配".equals(WatermarkConfig.capabilityTag("PD9999",WatermarkConfig.EXT_WM_COMMON)),"wm cap unknown");
+  try(ZipFile z=new ZipFile(camApk)){
+   ZipEntry e=z.getEntry("assets/watermark_assets_map.json");
+   test(e!=null,"wm assets map exists");
+   ByteArrayOutputStream baos=new ByteArrayOutputStream();
+   try(InputStream in=z.getInputStream(e)){
+    byte[] buf=new byte[4096];int r;while((r=in.read(buf))>0)baos.write(buf,0,r);
+   }
+   String json=new String(baos.toByteArray(),"UTF-8");
+   for(String id:all)test(json.contains("\""+id+"\""),"wm map has "+id);
+  }
  }
 
  static void verifyMtkHlgLut(String camApk)throws Exception{
@@ -323,7 +459,16 @@ public class Verify {
      "assets/newfilter/new_filter_cold_white.png",
      "assets/movielut/new_filter_negative.png",
      "assets/movielut/new_filter_positive_lut.png",
-     "assets/movielut/new_filter_clear_blue_lut.png"
+     "assets/movielut/new_filter_clear_blue_lut.png",
+     "assets/movielut/new_filter_natural_portrait.png",
+     "assets/movielut/new_filter_warm_time.png",
+     "assets/movielut/new_filter_summer_sea.png",
+     "assets/movielut/new_filter_black_mist.png",
+     "assets/movielut/new_filter_hk_night.png",
+     "assets/movielut/new_filter_blackgold_city.png",
+     "assets/movielut/new_filter_cyberpunk.png",
+     "assets/movielut/new_filter_provence.png",
+     "assets/movielut/new_filter_withequanimity.png"
     };
     for(String asset:extraAssets){
      ZipEntry ae=z.getEntry(asset);
@@ -415,7 +560,7 @@ public class Verify {
   try{
    Path p65=writePatchedManifestApk(tmpDir.resolve("p65.apk"),cam62,160302062,160302065);
    test(matchLevel("PD2502",CAM,p65.toString())==MATCH_COMPAT,"p65 compat");
-   test(!matches("PD2502",CAM,p65.toString()),"unverified p65 disabled");
+   test(matches("PD2502",CAM,p65.toString()),"p65 compatible");
    test(!matchesExact("PD2502",CAM,p65.toString()),"p65 not exact");
    test(cameraVersion("PD2502",p65.toString())==65,"p65 camVer 65");
    test(matchLevel("PD2502",GAL,p65.toString())==MATCH_NONE,"p65 wrong pkg");
@@ -673,6 +818,31 @@ public class Verify {
   test(near(fb,35936,1f,1f,1f),"corner 32,32,32");
   test(near(fb,16*1089+16*33+16,0.5f,0.5f,0.5f),"mid 16,16,16");
   test(VideoLut.resampleStripTo33Float32(new int[10])==null,"resample bad len");
+
+  test(VideoLut.isDiyLutId("diy_1")&&VideoLut.isDiyLutId("diy_10")&&!VideoLut.isDiyLutId("cold_white")&&!VideoLut.isDiyLutId(null),"isDiyLutId");
+  test(VideoLut.isImportLutId("import_1")&&!VideoLut.isImportLutId("diy_1")&&!VideoLut.isImportLutId(null),"isImportLutId");
+  test(VideoLut.isFilmLutId("film_style_modern")&&VideoLut.isFilmLutId("film_style_custom")&&!VideoLut.isFilmLutId("stylecolor_vivid")&&!VideoLut.isFilmLutId(null),"isFilmLutId");
+  test(VideoLut.appendIndexBeforeAdd(Arrays.asList("a","b","add"))==2,"appendBeforeAdd with add");
+  test(VideoLut.appendIndexBeforeAdd(Arrays.asList("a","b","c"))==3,"appendBeforeAdd without add");
+  test(VideoLut.appendIndexBeforeAdd(null)==0,"appendBeforeAdd null");
+
+  List<String> noDiy=new ArrayList<>(Arrays.asList("film_style_modern","divider","stylecolor_vivid","cold_white","negative"));
+  test(!VideoLut.normalizeMovieLutOrder(noDiy,s->s)&&noDiy.equals(Arrays.asList("film_style_modern","divider","stylecolor_vivid","cold_white","negative")),"order no diy");
+
+  List<String> alreadyOk=new ArrayList<>(Arrays.asList("film_style_modern","divider","stylecolor_vivid","cold_white","negative","divider","diy_1","diy_2"));
+  test(!VideoLut.normalizeMovieLutOrder(alreadyOk,s->s)&&alreadyOk.equals(Arrays.asList("film_style_modern","divider","stylecolor_vivid","cold_white","negative","divider","diy_1","diy_2")),"order already ok");
+
+  List<String> repro=new ArrayList<>(Arrays.asList("film_style_modern","film_style_classic","divider","stylecolor_vivid","cold_white","diy_1","diy_2","diy_3","negative","positive","stylecolor_black_and_white","natural_portrait"));
+  test(VideoLut.normalizeMovieLutOrder(repro,s->s),"order repro changed");
+  test(repro.equals(Arrays.asList("film_style_modern","film_style_classic","divider","stylecolor_vivid","cold_white","negative","positive","stylecolor_black_and_white","natural_portrait","diy_1","diy_2","diy_3")),"order repro result");
+
+  List<String> mixed=new ArrayList<>(Arrays.asList("import_1","film_style_modern","divider","stylecolor_vivid","divider","diy_2","diy_1","negative"));
+  test(VideoLut.normalizeMovieLutOrder(mixed,s->s),"order mixed changed");
+  test(mixed.equals(Arrays.asList("import_1","film_style_modern","divider","stylecolor_vivid","negative","diy_2","diy_1")),"order mixed result");
+
+  List<String> withAdd=new ArrayList<>(Arrays.asList("film_style_modern","divider","stylecolor_vivid","diy_1","negative","add"));
+  test(VideoLut.normalizeMovieLutOrder(withAdd,s->s),"order withAdd changed");
+  test(withAdd.equals(Arrays.asList("film_style_modern","divider","stylecolor_vivid","negative","diy_1","add")),"order withAdd result");
  }
 
  static boolean near(java.nio.FloatBuffer fb,int idx,float r,float g,float b){
@@ -766,6 +936,7 @@ public class Verify {
   PhotoSafety.Filter cmd=new PhotoSafety.Filter(235,.7f,1,"CMD");
   state.remember(88,cmd,1);
   state.rememberRequest(88,null,2);
+  test("CMD".equals(state.pendingSource(88)),"cmd pending source");
   test(state.acquire(89,null,2)==null,"no cross-shot fallback");
   test(state.acquire(88,null,2)==cmd,"CMD fallback without request");
   state.release();

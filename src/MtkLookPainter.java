@@ -8,15 +8,20 @@ import android.opengl.GLES30;
 import android.opengl.GLUtils;
 import android.util.Log;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class MtkLookPainter {
  private static final String TAG = "X300U";
  private static final String HLG_CACHE_DIR = "x500_hlg_lut_v1";
+ private static final String CUBE_CACHE_DIR = "x500_cube_lut_v1";
  private static final ConcurrentHashMap<String, String> HLG_PREVIEW_CACHE = new ConcurrentHashMap<>();
+ private static final ConcurrentHashMap<String, String> CUBE_STRIP_CACHE = new ConcurrentHashMap<>();
  private static final Object HLG_BAKE_LOCK = new Object();
+ private static final Object CUBE_BAKE_LOCK = new Object();
 
  private static final String VERTEX = "attribute vec4 aPos;varying vec2 vUv;"
    + "void main(){gl_Position=vec4(aPos.xy,0.0,1.0);vUv=aPos.zw;}";
@@ -115,7 +120,7 @@ final class MtkLookPainter {
   if (ctx == null || asset == null) return null;
   String cached = HLG_PREVIEW_CACHE.get(asset);
   if (cached != null && new File(cached).isFile()) return cached;
-  String fileName = asset.replace('/', '_');
+  String fileName = asset.startsWith("/") ? ("abs_" + MtkCubeLut.shortHash(asset) + ".png") : asset.replace('/', '_');
   File dir = new File(ctx.getCacheDir(), HLG_CACHE_DIR);
   File dst = new File(dir, fileName);
   synchronized (HLG_BAKE_LOCK) {
@@ -186,13 +191,94 @@ final class MtkLookPainter {
   }
  }
 
+ static String cachedCubeStripPath(Context ctx, File cubeFile) {
+  if (ctx == null || cubeFile == null || !cubeFile.isFile() || cubeFile.length() <= 0 || cubeFile.length() > 8L * 1024 * 1024) {
+   return null;
+  }
+  String abs = cubeFile.getAbsolutePath();
+  if (cubeFile.getName().toLowerCase(Locale.US).endsWith(".png")) {
+   Bitmap check = decodeStrip(ctx, abs);
+   if (check != null) {
+    check.recycle();
+    return abs;
+   }
+   return null;
+  }
+  String key = abs + "|" + cubeFile.lastModified() + "|" + cubeFile.length();
+  String cached = CUBE_STRIP_CACHE.get(key);
+  if (cached != null && new File(cached).isFile()) return cached;
+  File dir = new File(ctx.getCacheDir(), CUBE_CACHE_DIR);
+  String fileName = "cube_" + MtkCubeLut.shortHash(key) + ".png";
+  File dst = new File(dir, fileName);
+  synchronized (CUBE_BAKE_LOCK) {
+   cached = CUBE_STRIP_CACHE.get(key);
+   if (cached != null && new File(cached).isFile()) return cached;
+   if (dst.isFile() && dst.length() > 0) {
+    String path = dst.getAbsolutePath();
+    CUBE_STRIP_CACHE.put(key, path);
+    return path;
+   }
+   if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory()) return null;
+   int[] px;
+   try (InputStream in = new FileInputStream(cubeFile)) {
+    px = MtkCubeLut.parseCubeToStrip(in);
+   } catch (Throwable t) {
+    Log.w(TAG, "MTK_LOOK: read cube failed " + abs + ": " + t);
+    return null;
+   }
+   if (px == null) return null;
+   Bitmap bmp = null;
+   File tmp = new File(dir, fileName + "." + Thread.currentThread().getId() + "." + System.nanoTime() + ".tmp");
+   try {
+    bmp = Bitmap.createBitmap(1024, 32, Bitmap.Config.ARGB_8888);
+    bmp.setPixels(px, 0, 1024, 0, 0, 1024, 32);
+    try (FileOutputStream os = new FileOutputStream(tmp)) {
+     if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, os)) return null;
+     os.flush();
+    }
+    if (dst.isFile() && dst.length() > 0) {
+     tmp.delete();
+     String path = dst.getAbsolutePath();
+     CUBE_STRIP_CACHE.put(key, path);
+     return path;
+    }
+    if (dst.exists()) dst.delete();
+    if (!tmp.renameTo(dst)) {
+     tmp.delete();
+     if (dst.isFile() && dst.length() > 0) {
+      String path = dst.getAbsolutePath();
+      CUBE_STRIP_CACHE.put(key, path);
+      return path;
+     }
+     return null;
+    }
+    String path = dst.getAbsolutePath();
+    CUBE_STRIP_CACHE.put(key, path);
+    return path;
+   } catch (Throwable t) {
+    Log.w(TAG, "MTK_LOOK: bake cube strip failed " + abs + ": " + t);
+    tmp.delete();
+    return null;
+   } finally {
+    if (bmp != null) bmp.recycle();
+   }
+  }
+ }
+
  private static Bitmap decodeStrip(Context ctx, String asset) {
-  try (InputStream in = ctx.getAssets().open(asset)) {
+  try {
    BitmapFactory.Options opts = new BitmapFactory.Options();
    opts.inScaled = false;
    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
    opts.inPreferredColorSpace = null;
-   Bitmap strip = BitmapFactory.decodeStream(in, null, opts);
+   Bitmap strip;
+   if (asset.startsWith("/")) {
+    strip = BitmapFactory.decodeFile(asset, opts);
+   } else {
+    try (InputStream in = ctx.getAssets().open(asset)) {
+     strip = BitmapFactory.decodeStream(in, null, opts);
+    }
+   }
    if (strip == null) return null;
    if (strip.getWidth() == 1024 && strip.getHeight() == 32) {
     if (strip.getConfig() != Bitmap.Config.ARGB_8888) {

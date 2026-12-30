@@ -45,7 +45,6 @@ public final class Entry extends XposedModule {
  private final PhotoSafety photos=new PhotoSafety();
  boolean diag;
  private ClassLoader cl;
- private static final String WM=CAM+".featureconfig.configuration.watermark.", GEO="GEOGRAPHIC_PHOTO";
  private void appendToFile(File f,List<String> batch){
   if(f==null||batch.isEmpty())return;
   File parent=f.getParentFile();
@@ -139,7 +138,7 @@ public final class Entry extends XposedModule {
   }catch(Throwable ignored){}
   installCrashHandler();
   if(ctxInited.compareAndSet(false,true)){
-   record("ATTACH "+pkg+" mod=0.5.21 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
+   record("ATTACH "+pkg+" mod=0.5.22.6 dev="+Build.DEVICE+" model="+Build.MODEL+" rom="+Build.DISPLAY);
    writer.execute(this::flushLinesSync);
   }
  }
@@ -179,9 +178,11 @@ public final class Entry extends XposedModule {
  private void attempt(String name,Task t){try{t.run();}catch(Throwable e){event("UNAVAILABLE "+name+" "+e.getClass().getSimpleName());}}
  void hookMethod(Method m,XposedInterface.Hooker h){hook(m).intercept(h);}
  void deoptMethod(Method m){deoptimize(m);}
+ private boolean compat;
  private volatile Map<String,String> dexClasses=Collections.emptyMap();
  String clsName(String sourceFile,String fallback){
   String v=dexClasses.get(sourceFile);
+  if(compat&&v==null)throw new IllegalStateException("Unmapped "+sourceFile);
   return v!=null?v:fallback;
  }
  static Method findMethodBySig(Class<?> cls,String preferred,Class<?> ret,Class<?>... params)throws NoSuchMethodException{
@@ -228,17 +229,20 @@ public final class Entry extends XposedModule {
    String devPref=normalizeDevicePref(prefs.getString(KEY_DEV,DEV_AUTO));
    String effDev=effectiveDevice(Build.DEVICE,devPref);
    int ml=matchLevel(effDev,pkg,p.getApplicationInfo().sourceDir);
-   if(ml!=MATCH_EXACT){
+   if(!eligible(ml)){
     event("UNSUPPORTED "+pkg+" dev="+Build.DEVICE+" active="+effDev+" pref="+devPref);
     return;
    }
    activeDevice=effDev;
+   compat=ml==MATCH_COMPAT;
    if(CAM.equals(pkg)){
     camVer=cameraVersion(effDev,p.getApplicationInfo().sourceDir);
    }
    cl=p.getClassLoader();
    moduleApk=getModuleApplicationInfo()!=null?getModuleApplicationInfo().sourceDir:null;
    int b=configV2(prefs.getString(KEY_V2,null),prefs.getString("photo_v1",null),prefs.getString(KEY,""));
+   int extMask=CAM.equals(pkg)?WatermarkConfig.parseExtMask(prefs.getString(WatermarkConfig.KEY_EXT_MASK,null)):0;
+   String modelText=CAM.equals(pkg)?WatermarkConfig.sanitizeModelText(prefs.getString(WatermarkConfig.KEY_MODEL_TEXT,null)):"";
    diag=(b&16)!=0;
    if(diag||(CAM.equals(pkg)&&(b&36)!=0)){
     after(Application.class.getDeclaredMethod("attach",Context.class),q->{
@@ -252,8 +256,12 @@ public final class Entry extends XposedModule {
      }
     });
    }
-   if(b==0)return;
-   event("CONFIG "+pkg+" bits="+b+" dev="+activeDevice+" pref="+devPref+(CAM.equals(pkg)?" ver="+camVer:"")+" match="+(ml==MATCH_EXACT?"exact":"compat"));
+   if(b==0&&extMask==0&&modelText.isEmpty())return;
+   event("CONFIG "+pkg+" bits="+b+" dev="+activeDevice+" pref="+devPref+(CAM.equals(pkg)?" ver="+camVer+" ext="+extMask+" logo="+modelText.codePointCount(0,modelText.length()):"")+" match="+(ml==MATCH_EXACT?"exact":"compat"));
+   if(compat&&CAM.equals(pkg)&&(b&36)!=0){
+    dexClasses=DexLocator.locate(p.getApplicationInfo().sourceDir,DexLocator.CAMERA_SOURCES);
+    event("COMPAT mapped="+dexClasses.size());
+   }
    if(GAL.equals(pkg)){
     attempt("gallery switch",()->{
      Method read=findMethodBySig(type("com.vivo.commonlibrary.configs.CommonSwitchDataManager"),"i",boolean.class,Context.class,String.class);
@@ -263,12 +271,15 @@ public final class Entry extends XposedModule {
       }
      });
     });
-    if((b&1)!=0)attempt("500017",()->gallery("j0","500017"));
-    if((b&2)!=0)attempt("500022",()->gallery("k0","500022"));
+    if(!compat&&(b&1)!=0)attempt("500017",()->gallery("j0","500017"));
+    if(!compat&&(b&2)!=0)attempt("500022",()->gallery("k0","500022"));
    }else{
     if((b&4)!=0){attempt("basic",this::basic);attempt("style modes",this::styleModes);attempt("photo lut",this::photoLut);}
-    if((b&8)!=0){attempt("watermark list",this::watermarkList);attempt("watermark pool",this::pool);}
+    List<String> wmWanted=WatermarkConfig.activeTemplates((b&8)!=0,extMask);
+    if(!wmWanted.isEmpty())attempt("watermark ext",()->WatermarkExt.installTemplates(this,wmWanted));
+    if(!modelText.isEmpty())attempt("watermark logo text",()->WatermarkExt.installModelText(this,modelText));
     if((b&32)!=0){
+     attempt("video lut order",this::installVideoLutOrderFix);
      if(DEV_U.equals(activeDevice))attempt("video style",this::videoStyleUltra);
      else attempt("video style mtk",()->MtkVideoStyle.install(this));
     }
@@ -474,7 +485,9 @@ public final class Entry extends XposedModule {
      fNoPkg.setInt(extra,1);
      int defLvl=styleSynthDefaultLevel(id);
      fDefLvl.setInt(extra,defLvl);
-     if(created||fCurLvl.getInt(extra)<0)fCurLvl.setInt(extra,defLvl);
+     int curLvl=created?defLvl:styleSynthInitialLevel(fCurLvl.getInt(extra),id);
+     fCurLvl.setInt(extra,curLvl);
+     event("STYLE_DAO_INIT id="+id+" def="+defLvl+" cur="+curLvl);
     }
    });
    deoptimize(mGetAll);
@@ -489,7 +502,7 @@ public final class Entry extends XposedModule {
     after(mp,p->{if(BASIC.contains(p.args[0]))p.setResult(Boolean.FALSE);});
     deoptimize(mp);
    }catch(Throwable t){event("UNAVAILABLE isPersonalizedStyle "+t.getClass().getSimpleName());}
-   for(String name:new String[]{"COLOR_STYLE_SET","COLOR_STYLE_SET_X300","COLOR_STYLE_SET_V5","COLOR_STYLE_SET_V6","COLOR_STYLE_IN_STYLE","COLOR_STYLE_SCENERY_IN_STYLE","STYLE_SCENERY_REMOSAIC_FOR_RULE_STATE"}){
+   for(String name:new String[]{"COLOR_STYLE_SET","COLOR_STYLE_SET_X300","COLOR_STYLE_SET_V5","COLOR_STYLE_SET_V6","STYLE_SCENERY_REMOSAIC_FOR_RULE_STATE"}){
     try{
      Field f=sdb.getDeclaredField(name);
      f.setAccessible(true);
@@ -515,7 +528,7 @@ public final class Entry extends XposedModule {
        fI.set(self,id);
        fJ.set(self,asset);
        fK.set(self,"1");
-       if(diag)record("STYLE_GL_NIGHT id="+id+" asset="+asset);
+       event("STYLE_GL_NIGHT id="+id+" asset="+asset);
       }
      }
     }catch(Throwable t){event("SKIP "+targetCls+".<init> "+t.getClass().getSimpleName());}
@@ -548,7 +561,7 @@ public final class Entry extends XposedModule {
       if(asset!=null&&self!=null&&fB.get(self)==null){
        fA.set(self,id);fB.set(self,asset);fC.set(self,"");fD.set(self,"");
        fI.set(self,"0");fJ.set(self,"");fK.set(self,"");fL.set(self,"");fM.set(self,"");fN.set(self,null);
-       if(diag)record("STYLE_GL_PORTRAIT id="+id+" asset="+asset);
+       event("STYLE_GL_PORTRAIT id="+id+" asset="+asset);
       }
      }
     }catch(Throwable t){event("SKIP "+targetCls+".<init> "+t.getClass().getSimpleName());}
@@ -569,6 +582,133 @@ public final class Entry extends XposedModule {
      if(fv>0)p.setResult(fv);
     }
    });
+  });
+  attempt("style gl render",()->{
+   Class<?> faCls=type(CAM+".additionnew.filter.FilterAddition");
+   Class<?> modeCls=type(CAM+".additionnew.filter.FilterAddition$StyleFilterRenderMode");
+   Object tmpSession=null,tmpSetting=null;
+   for(Object c:modeCls.getEnumConstants()){
+    String name=((Enum<?>)c).name();
+    if("SESSION_CREATE".equals(name))tmpSession=c;
+    else if("SETTING_CHANGE".equals(name))tmpSetting=c;
+   }
+   if(tmpSession==null||tmpSetting==null)throw new NoSuchFieldException("StyleFilterRenderMode");
+   final Object sessionCreate=tmpSession,settingChange=tmpSetting;
+   Method mSetStyleRender=faCls.getDeclaredMethod("setStyleFilterRenderRequest",boolean.class,modeCls);
+   mSetStyleRender.setAccessible(true);
+   Field fSm=findField(faCls,"mSettingManager");
+   Class<?> sdeCls=type(CAM+".entity.StyleDataEntity");
+   Class<?> bdCls=type(CAM+".entity.BaseData");
+   Field fSdeId=findField(sdeCls,"id");
+   Method mGetRealId=faCls.getDeclaredMethod("getRealId",bdCls);
+   mGetRealId.setAccessible(true);
+   hook(mSetStyleRender).intercept(chain->{
+    if(chain.getArg(1)==settingChange)try{
+     Object self=chain.getThisObject();
+     Object sm=self!=null?fSm.get(self):null;
+     if(sm!=null){
+      Object modIdObj=sm.getClass().getMethod("getCurrentModuleId").invoke(sm);
+      Object modId=modIdObj!=null?modIdObj.getClass().getMethod("getModuleId").invoke(modIdObj):null;
+      if(modId instanceof String&&styleMode((String)modId)){
+       Object pref=sm.getClass().getMethod("findCameraPreferenceFromKey",String.class).invoke(sm,"pref_custom_style_key");
+       Object entity=null;
+       if(pref!=null){
+        Object val=pref.getClass().getMethod("getValue").invoke(pref);
+        if(val!=null)entity=pref.getClass().getMethod("getPreferenceDataByID",String.class).invoke(pref,val);
+        if(entity==null)entity=pref.getClass().getMethod("getCurrentData").invoke(pref);
+       }
+       if(entity!=null&&sdeCls.isInstance(entity)){
+        Object realId=mGetRealId.invoke(self,entity);
+        if(realId==null)realId=fSdeId.get(entity);
+        if(isStyleSynth(realId)){
+         event("STYLE_RENDER_PROMOTE mode="+modId+" id="+realId);
+         return chain.proceed(new Object[]{chain.getArg(0),sessionCreate});
+        }
+       }
+      }
+     }
+    }catch(Throwable t){event("SKIP FilterAddition.setStyleFilterRenderRequest "+t.getClass().getSimpleName());}
+    return chain.proceed();
+   });
+   deoptimize(mSetStyleRender);
+   event("REGISTER FilterAddition.setStyleFilterRenderRequest");
+  });
+  attempt("style gl renderType",()->{
+   Class<?> glConst=type(CAM+".constant.glrender.a");
+   final String keyA=(String)glConst.getField("a").get(null);
+   final String keyD=(String)glConst.getField("d").get(null);
+   Class<?> glCtrl=type(CAM+".glrender.GLRenderController");
+   Class<?> paramTypeCls=type(CAM+".constant.glrender.RenderParameterType");
+   Class<?> reqTypeCls=type(CAM+".constant.glrender.RenderRequestType");
+   Object tmpReqPortrait=null,tmpReqNight=null;
+   Object[] reqConsts=reqTypeCls.getEnumConstants();
+   if(reqConsts!=null)for(Object c:reqConsts){
+    String name=((Enum<?>)c).name();
+    if("PREVIEW_PORTRAIT_STYLE_FILTER_RENDER_REQUEST".equals(name))tmpReqPortrait=c;
+    else if("PREVIEW_NIGHT_STYLE_FILTER_RENDER_REQUEST".equals(name))tmpReqNight=c;
+   }
+   final Object reqPortrait=tmpReqPortrait,reqNight=tmpReqNight;
+   final java.util.concurrent.atomic.AtomicReference<String> lastPreviewReq=new java.util.concurrent.atomic.AtomicReference<>("");
+   final ThreadLocal<Boolean> promoting=new ThreadLocal<>();
+   Method mSetParam=glCtrl.getDeclaredMethod("setRenderParameter",paramTypeCls,Object[].class);
+   Method mSetReq=glCtrl.getDeclaredMethod("setPreviewRenderRequest",reqTypeCls,Object[].class);
+   hook(mSetReq).intercept(chain->{
+    try{
+     String typeName=String.valueOf(chain.getArg(0));
+     lastPreviewReq.set(typeName);
+     if(typeName.contains("PORTRAIT_STYLE_FILTER")&&chain.getArg(1) instanceof Object[]){
+      Object[] arr=(Object[])chain.getArg(1);
+      if(arr.length>=1&&arr[0] instanceof Map){
+       @SuppressWarnings("unchecked") Map<Object,Object> map=(Map<Object,Object>)arr[0];
+       Object id=map.get(keyA);
+       if(isStyleSynth(id)&&map.get(keyD)==null){
+        map.put(keyD,"0");
+        event("STYLE_PORTRAIT_RT id="+id);
+       }
+      }
+     }
+    }catch(Throwable t){event("SKIP GLRenderController.portraitRT "+t.getClass().getSimpleName());}
+    return chain.proceed();
+   });
+   hook(mSetParam).intercept(chain->{
+    boolean isPortraitParam=false,isNightParam=false,synth=false;
+    Object id=null;
+    Object[] arr=null;
+    try{
+     String typeName=String.valueOf(chain.getArg(0));
+     isPortraitParam="PREVIEW_PORTRAIT_STYLE_FILTER_RENDER_PARAMS".equals(typeName);
+     isNightParam="PREVIEW_NIGHT_STYLE_FILTER_RENDER_PARAMS".equals(typeName);
+     if((isPortraitParam||isNightParam)&&chain.getArg(1) instanceof Object[]){
+      arr=(Object[])chain.getArg(1);
+      if(arr.length>=1&&arr[0] instanceof Map){
+       @SuppressWarnings("unchecked") Map<Object,Object> map=(Map<Object,Object>)arr[0];
+       id=map.get(keyA);
+       if(isStyleSynth(id)){
+        synth=true;
+        if(isPortraitParam&&map.get(keyD)==null){
+         map.put(keyD,"0");
+         event("STYLE_PORTRAIT_RT id="+id);
+        }
+       }
+      }
+     }
+    }catch(Throwable t){event("SKIP GLRenderController.portraitRT "+t.getClass().getSimpleName());}
+    Object res=chain.proceed();
+    if(synth){
+     Object targetReq=isPortraitParam?reqPortrait:reqNight;
+     String curReq=lastPreviewReq.get();
+     if(targetReq!=null&&!Boolean.TRUE.equals(promoting.get())&&!"PREVIEW_EFFECT_ALL_RENDER_REQUEST".equals(curReq)&&(!isPortraitParam||arr.length>=2)){
+      try{
+       promoting.set(Boolean.TRUE);
+       mSetReq.invoke(chain.getThisObject(),targetReq,(Object)arr);
+       event((isPortraitParam?"STYLE_PORTRAIT_REQ":"STYLE_NIGHT_REQ")+" id="+id+" prev="+curReq);
+      }catch(Throwable t){event("SKIP GLRenderController.promote "+t.getClass().getSimpleName());}
+      finally{promoting.remove();}
+     }
+    }
+    return res;
+   });
+   event("REGISTER GLRenderController portrait renderType");
   });
  }
  private void captureLog()throws Exception{
@@ -656,7 +796,7 @@ public final class Entry extends XposedModule {
   int type=(Integer)ft;
   float level=(Float)fi;
   if(!(level>0.001f&&level<=1f)||!LutMath.needsPhotoOverlay(type,camVer)){
-   photos.remember(cid,null,SystemClock.elapsedRealtime());
+   if(!"CMD".equals(photos.pendingSource(cid)))photos.remember(cid,null,SystemClock.elapsedRealtime());
    return null;
   }
   return new PhotoSafety.Filter(type,level,SystemClock.elapsedRealtime());
@@ -742,7 +882,12 @@ public final class Entry extends XposedModule {
      Object modId=modIdObj!=null?modIdObj.getClass().getMethod("getModuleId").invoke(modIdObj):null;
      if(!(modId instanceof String)||!styleMode((String)modId))return res;
      Object pref=sm.getClass().getMethod("findCameraPreferenceFromKey",String.class).invoke(sm,"pref_custom_style_key");
-     Object entity=pref!=null?pref.getClass().getMethod("getCurrentData").invoke(pref):null;
+     Object entity=null;
+     if(pref!=null){
+      Object val=pref.getClass().getMethod("getValue").invoke(pref);
+      if(val!=null)entity=pref.getClass().getMethod("getPreferenceDataByID",String.class).invoke(pref,val);
+      if(entity==null)entity=pref.getClass().getMethod("getCurrentData").invoke(pref);
+     }
      if(entity==null||!fSdeCls.isInstance(entity))return res;
      Object idObj=ffSdeId.get(entity);
      if(!(idObj instanceof String))return res;
@@ -984,36 +1129,6 @@ public final class Entry extends XposedModule {
    event("REGISTER "+baiName+".onProcessCompleted");
   });
  }
- private void watermarkList()throws Exception{
-  for(String suffix:new String[]{"","$$MEAT"}){
-   attempt("support"+suffix,()->{
-    Method m=type(CAM+".featureconfig.FeatureConfig_meat_"+activeDevice+suffix).getDeclaredMethod("supportWatermarkTmpl");
-    if(m.getReturnType()!=String[].class)throw new NoSuchMethodException();
-    after(m,p->{
-     String[] a=(String[])p.getResult();if(a==null)return;
-     if(Arrays.asList(a).contains(GEO)){event("HIT geo stock"+suffix);return;}
-     String[] b=Arrays.copyOf(a,a.length+1);b[a.length]=GEO;p.setResult(b);event("HIT geo added"+suffix);
-    });
-   });
-  }
- }
- @SuppressWarnings("unchecked")
- private void pool()throws Exception{
-  Class<?> t=type(WM+"WMOnlineTempl");
-  Field f=type(WM+"WatermarkOnlinePool").getField("onLinePool");
-  Constructor<?> copy=t.getConstructor(t);
-  Method photo=t.getMethod("isPhoto"),select=t.getMethod("setSelected",boolean.class),resource=t.getMethod("setResourceFile",String.class);
-  after(type(WM+"WatermarkOnlineJSON").getDeclaredMethod("strToTmpl",String.class),p->{
-   if(!(p.getResult() instanceof LinkedHashMap))return;
-   Map<String,Object> map=(Map<String,Object>)p.getResult();
-   if(!map.containsKey("DEFAULT_PHOTO"))return;
-   if(map.containsKey(GEO)){event("HIT geo present");return;}
-   Object base=((Map<?,?>)f.get(null)).get(GEO);
-   if(!t.isInstance(base)||!Boolean.TRUE.equals(photo.invoke(base))){event("NO_LOCAL_TEMPLATE");return;}
-   Object x=copy.newInstance(base);select.invoke(x,false);resource.invoke(x,"");
-   Map<String,Object> fresh=new LinkedHashMap<>(map);fresh.put(GEO,x);p.setResult(fresh);event("HIT geo restored");
-  });
- }
  private final ConcurrentHashMap<String,byte[]> baseLutCache=new ConcurrentHashMap<>();
  private byte[] loadBaseLutBytes(String id){
   byte[] cached=baseLutCache.get(id);
@@ -1054,6 +1169,115 @@ public final class Entry extends XposedModule {
    flushLinesSync();
  
   }catch(Throwable ignored){}
+ }
+ @SuppressWarnings("unchecked")
+ private void installVideoLutOrderFix()throws Exception{
+  final Class<?> baseData=type(CAM+".entity.BaseData");
+  final Field fId=findField(baseData,"id");
+  attempt("video lut order add",()->{
+   Class<?> module=type(CAM+".setting.CameraModuleIdInfo"),lens=type(CAM+".setting.CameraIdInfo");
+   Method getId=module.getMethod("getModuleId");
+   Class<?> ssm=type(CAM+".setting.SettingSupportManager");
+   Method mReset=null;
+   for(Method m:ssm.getDeclaredMethods()){
+    if(!"resetMovieLut".equals(m.getName())||m.isBridge())continue;
+    Class<?>[] pt=m.getParameterTypes();
+    if(pt.length==2&&module.isAssignableFrom(pt[0])&&lens.isAssignableFrom(pt[1])){
+     m.setAccessible(true);
+     mReset=m;
+     break;
+    }
+   }
+   if(mReset==null)throw new NoSuchMethodException("resetMovieLut(2)");
+   Class<?> pref=type(CAM+".setting.preference.UIListPreference");
+   Method mAdd=pref.getDeclaredMethod("addPreferenceData",baseData,int.class);
+   mAdd.setAccessible(true);
+   Method mKey=pref.getMethod("getKey");
+   Method mGetData=pref.getMethod("getPreferenceData");
+   Class<?> tmpLutCls=null;
+   Field tmpDiyIdx=null;
+   try{
+    tmpLutCls=type(CAM+".entity.LutDataEntity");
+    tmpDiyIdx=findField(tmpLutCls,"diyIndex");
+   }catch(Throwable ignored){}
+   final Class<?> lutCls=tmpLutCls;
+   final Field fDiyIdx=tmpDiyIdx;
+   final ThreadLocal<Boolean> inVideoReset=new ThreadLocal<>();
+   hook(mReset).intercept(chain->{
+    Boolean old=inVideoReset.get();
+    inVideoReset.remove();
+    try{
+     Object modInfo=chain.getArg(0);
+     if(modInfo!=null&&"video".equals(getId.invoke(modInfo)))inVideoReset.set(Boolean.TRUE);
+    }catch(Throwable ignored){}
+    try{return chain.proceed();}
+    finally{if(old==null)inVideoReset.remove();else inVideoReset.set(old);}
+   });
+   deoptimize(mReset);
+   hook(mAdd).intercept(chain->{
+    if(Boolean.TRUE.equals(inVideoReset.get())){
+     try{
+      Object self=chain.getThisObject();
+      Object item=chain.getArg(0);
+      if(self!=null&&item!=null&&"pref_camera_movie_lut_key".equals(mKey.invoke(self))){
+       String id=(String)fId.get(item);
+       if(VideoLut.isDiyLutId(id)){
+        Object rawList=mGetData.invoke(self);
+        List<String> ids=new ArrayList<>();
+        if(rawList instanceof List){
+         for(Object o:(List<?>)rawList){
+          if(o==null){ids.add(null);continue;}
+          try{ids.add((String)fId.get(o));}catch(Throwable ignored){ids.add(null);}
+         }
+        }
+        int pos=(Integer)chain.getArg(1);
+        int target=VideoLut.appendIndexBeforeAdd(ids);
+        if(pos!=target){
+         Object[] a=chain.getArgs().toArray();
+         a[1]=target;
+         if(lutCls!=null&&fDiyIdx!=null&&lutCls.isInstance(item)){
+          try{fDiyIdx.setInt(item,target);}catch(Throwable ignored){}
+         }
+         if(diag)record("VID_LUT_ORDER add id="+id+" "+pos+"->"+target);
+         return chain.proceed(a);
+        }
+       }
+      }
+     }catch(Throwable t){event("VID_LUT_ORDER add skip "+t.getClass().getSimpleName());}
+    }
+    return chain.proceed();
+   });
+   deoptimize(mAdd);
+   event("REGISTER video lut order add");
+  });
+  attempt("video lut order ui",()->{
+   Class<?> uiCls=type(CAM+".additionnew.movielut.MovieLutUI");
+   Method mProc=uiCls.getDeclaredMethod("processDividerInDataList",List.class);
+   mProc.setAccessible(true);
+   Field fSm=findField(uiCls,"mSettingManager");
+   hook(mProc).intercept(chain->{
+    try{
+     Object self=chain.getThisObject();
+     Object listArg=chain.getArg(0);
+     if(self!=null&&listArg instanceof List){
+      Object sm=fSm.get(self);
+      Object modObj=sm!=null?sm.getClass().getMethod("getCurrentModuleId").invoke(sm):null;
+      Object modId=modObj!=null?modObj.getClass().getMethod("getModuleId").invoke(modObj):null;
+      if("video".equals(modId)){
+       List<Object> list=(List<Object>)listArg;
+       boolean fixed=VideoLut.normalizeMovieLutOrder(list,obj->{
+        if(obj==null)return null;
+        try{return (String)fId.get(obj);}catch(Throwable ignored){return null;}
+       });
+       if(fixed&&diag)record("VID_LUT_ORDER ui fixed size="+list.size());
+      }
+     }
+    }catch(Throwable t){event("VID_LUT_ORDER ui skip "+t.getClass().getSimpleName());}
+    return chain.proceed();
+   });
+   deoptimize(mProc);
+   event("REGISTER video lut order ui");
+  });
  }
  private void videoStyleUltra()throws Exception{
   ThreadLocal<Integer> hideMergeFilm=new ThreadLocal<>();

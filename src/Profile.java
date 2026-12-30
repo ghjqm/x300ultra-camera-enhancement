@@ -185,15 +185,19 @@ final class Profile {
  }
  static int matchLevel(String device,String pkg,String path){
   if(!isSupportedDevice(device)||path==null)return MATCH_NONE;
-  if(matchesExact(device,pkg,path))return MATCH_EXACT;
+
   long minVc=minVersionCode(device,pkg);
   if(minVc<0)return MATCH_NONE;
   ApkMeta meta=readApkMeta(path);
   if(meta==null||!pkg.equals(meta.pkg)||meta.versionCode<minVc)return MATCH_NONE;
-  return MATCH_COMPAT;
+  return matchesExact(device,pkg,path)?MATCH_EXACT:MATCH_COMPAT;
  }
  static boolean matches(String device,String pkg,String path){
-  return matchLevel(device,pkg,path)==MATCH_EXACT;
+  return eligible(matchLevel(device,pkg,path));
+ }
+ static boolean eligible(int level){return level==MATCH_EXACT||level==MATCH_COMPAT;}
+ static int allowedFor(int g,boolean gs,int c,boolean cs){
+  return (eligible(g)&&gs?3:0)|(eligible(c)&&cs?44:0)|16;
  }
  static int bits(String s){return s!=null&&s.matches("[01]{5,6}")?Integer.parseInt(s,2):0;}
  static final String SILVER="humanity_gelatin_silver";
@@ -225,6 +229,11 @@ final class Profile {
  }
  static int styleSynthDefaultLevel(String id){
   return "classicmovie".equals(id)?80:(isStyleSynth(id)?100:-1);
+ }
+ static int styleSynthInitialLevel(int current,String id){
+  int def=styleSynthDefaultLevel(id);
+  if(def<0)return current;
+  return current<=0?def:Math.min(100,current);
  }
  static boolean basicAfterDivider(List<?> list,int divider){
   return divider>=0&&(list.indexOf("stylecolor_vivid")>divider||list.indexOf("stylecolor_film")>divider);
